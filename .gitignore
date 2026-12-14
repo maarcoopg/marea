@@ -1,8 +1,10 @@
 # Documentos internos: nunca se suben
 _interno/
 
-# Datos crudos, intermedios y caja fuerte
+# Datos: crudos, series (OMIE no se redistribuye transformado), perfiles y caja fuerte
 data/raw/
+data/series/
+data/perfiles/
 data/interim/
 data/vault/
 *.enc

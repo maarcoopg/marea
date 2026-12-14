@@ -22,7 +22,10 @@ from marea.errors import ProtocolError, ZonesLockMismatch
 from marea.timeutils import iso_utc, local_midnight_utc, now_utc
 
 ZONES_PATH: Path = Path(__file__).with_name("zones.yaml")
-ACCESOS = ("libre", "bloqueada", "vivo")
+ACCESOS = ("libre", "bloqueada", "solo_vivo", "vivo")
+# Zonas vedadas al desarrollo: la caja (solo apertura registrada) y el puente (solo el
+# proceso en vivo). Sus datos se guardan aparte y el cargador los bloquea.
+ACCESOS_RESTRINGIDOS = ("bloqueada", "solo_vivo")
 
 
 @dataclass(frozen=True)
@@ -66,6 +69,14 @@ class Zones:
 
     def overlaps_vault(self, start: pd.Timestamp, end: pd.Timestamp) -> bool:
         return self.vault.overlaps(start, end)
+
+    @property
+    def restricted(self) -> list[Zone]:
+        """Zonas vedadas al desarrollo (caja y puente)."""
+        return [z for z in self.zonas.values() if z.acceso in ACCESOS_RESTRINGIDOS]
+
+    def is_restricted(self, ts: pd.Timestamp) -> bool:
+        return any(z.contains(ts) for z in self.restricted)
 
     def zone_of(self, ts: pd.Timestamp) -> str | None:
         for zone in self.zonas.values():
