@@ -656,10 +656,18 @@ def _dias(registry: Registry, exp_id: str, raiz: Path) -> pd.DataFrame:
 def version_regla(registry: Registry, exp_id: str) -> str:
     """Versión de la regla vigente cuando se registró ``exp_id`` (v1 si no hubo cambios)."""
     n = experimento(registry, exp_id)["n"]
-    cambios = [
-        e for e in registry.experiments.entries() if e["tipo"] == "cambio_protocolo" and e["n"] < n
-    ]
+    cambios = [e for e in cambios_regla(registry) if e["n"] < n]
     return cambios[-1]["datos"]["version_regla"] if cambios else "v1"
+
+
+def cambios_regla(registry: Registry) -> list[dict]:
+    """Entradas ``cambio_protocolo`` que cambian la regla de PROMOCIÓN (otras, como los
+    permisos del vivo, no llevan ``version_regla`` y no la afectan)."""
+    return [
+        e
+        for e in registry.experiments.entries()
+        if e["tipo"] == "cambio_protocolo" and "version_regla" in e["datos"]
+    ]
 
 
 def registrar_cambio_regla(
@@ -670,7 +678,7 @@ def registrar_cambio_regla(
         raise ProtocolError(f"Versión de regla desconocida {version!r}: {list(REGLAS)}")
     if not motivo.strip() or not aprobado_por.strip():
         raise ProtocolError("El cambio de regla necesita motivo y quién lo aprueba")
-    vigente = [e for e in registry.experiments.entries() if e["tipo"] == "cambio_protocolo"]
+    vigente = cambios_regla(registry)
     actual = vigente[-1]["datos"]["version_regla"] if vigente else "v1"
     if version == actual:
         raise ProtocolError(f"La regla {version} ya está vigente")

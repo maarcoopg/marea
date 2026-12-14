@@ -267,7 +267,9 @@ class Registry:
 
     @staticmethod
     def _notas_cambios(entries: list[dict]) -> list[str]:
-        cambios = [e for e in entries if e["tipo"] == "cambio_protocolo"]
+        cambios = [
+            e for e in entries if e["tipo"] == "cambio_protocolo" and "version_regla" in e["datos"]
+        ]
         if not cambios:
             return []
         lines = [

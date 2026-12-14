@@ -186,6 +186,9 @@ def test_verificacion_y_analisis_no_cuentan_en_n(tmp_path, loader, zones):
 def test_cambio_de_regla_solo_para_lo_registrado_despues(tmp_path, loader, zones):
     reg = Registry(tmp_path / "registry", repo=tmp_path)
     viejo = reg.new_experiment("E0: antes del cambio")["datos"]["id"]
+    # Un cambio de protocolo de otro tipo (p. ej. permisos del vivo) no toca la regla.
+    reg.experiments.append("cambio_protocolo", {"id": "CP-vivo", "permiso": "vivo"})
+    assert version_regla(reg, viejo) == "v1"
     with pytest.raises(ProtocolError):
         registrar_cambio_regla(reg, "v1", motivo="x", aprobado_por="y")  # ya vigente
     with pytest.raises(ProtocolError):
