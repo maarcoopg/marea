@@ -110,10 +110,10 @@ def _resumen(res: dict, banco: Banco, desde: date, hasta: date, segundos: float)
         m = resumen_metricas(costes)
         out["metricas"] = {
             "comparador": m["comparador"],
-            "ahorro_eur": {k: round(v, 2) for k, v in m["ahorro"].items()},
+            "ahorro_eur": {k: round(float(v), 2) for k, v in m["ahorro"].items()},
             "fraccion_D_sobre_E": None
             if m["fraccion_D_sobre_E"] is None
-            else round(m["fraccion_D_sobre_E"], 4),
+            else round(float(m["fraccion_D_sobre_E"]), 4),
         }
     return out
 
