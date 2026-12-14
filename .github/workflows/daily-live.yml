@@ -17,8 +17,6 @@ on:
     - cron: "0 20 * * *"
     - cron: "45 21 * * *"
   workflow_dispatch:
-  push:
-    branches: [fase-5]  # TEMPORAL: prueba sin publicar
 
 permissions:
   contents: write
@@ -65,7 +63,7 @@ jobs:
           fi
 
       - name: Plan y sello
-        run: marea live diario --estado _estado ${{ github.event_name != 'push' && '--publicar' || '' }}
+        run: marea live diario --estado _estado --publicar
 
       - name: Verificar sellos
         run: marea live verificar --estado _estado

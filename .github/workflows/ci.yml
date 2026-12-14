@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, fase-5]  # TEMPORAL: prueba de la rama
+    branches: [main]
   pull_request:
 
 jobs:
