@@ -3,7 +3,7 @@
 - energía: ``sum(p_energia · E_red)``; peajes: ``sum(peaje · E_red)`` (escenario rd1063: la
   parte de la importación que carga la batería no paga peajes ni cargos);
 - excedentes: ``sum(p_exc · E_exc)`` con tope mensual (mes natural local, sin remanente)
-  ``<= sum(p_energia · E_red)``;
+  ``<= max(sum(p_energia · E_red), 0)``;
 - desgaste: ``coste · E_descargada`` (AC);
 - liquidación final (banco §5): batería, flota pendiente y deuda de frío a precio de
   referencia de los últimos 7 días del periodo.
@@ -73,9 +73,10 @@ def costes_diarios(reg: pd.DataFrame, banco: Banco) -> pd.DataFrame:
     )
     mes = df.groupby("mes")[["energia", "exc_bruto"]].sum()
     if banco.precios.tope_mensual:
-        factor = np.where(
-            mes["exc_bruto"] > 0, np.minimum(1.0, mes["energia"] / mes["exc_bruto"]), 1.0
-        )
+        # compensación = min(exc_bruto, max(energia, 0)): nunca negativa ni mayor que el bruto
+        tope = np.maximum(mes["energia"].to_numpy(), 0.0)
+        bruto = mes["exc_bruto"].to_numpy()
+        factor = np.where(bruto > 0, np.minimum(1.0, tope / np.where(bruto > 0, bruto, 1.0)), 1.0)
     else:
         factor = np.ones(len(mes))
     df["factor_tope"] = df["mes"].map(dict(zip(mes.index, factor, strict=True)))
