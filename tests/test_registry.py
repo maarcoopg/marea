@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
@@ -111,3 +112,55 @@ def test_cli_exp_new_sobre_registro_temporal(repo):
     path.write_text(path.read_text(encoding="utf-8").replace("CLI", "cli"), encoding="utf-8")
     res = runner.invoke(app, [*args, "registry", "verify"])
     assert res.exit_code == 1
+
+
+def _escritor(ruta: str, proceso: int, veces: int) -> None:
+    chain = Chain(Path(ruta))
+    for i in range(veces):
+        chain.append("evento", {"proceso": proceso, "i": i})
+
+
+def test_append_concurrente_entre_procesos_mantiene_la_cadena(tmp_path):
+    """Varios procesos a la vez: cada uno lee el último y escribe bajo el bloqueo."""
+    import multiprocessing as mp
+
+    ruta = tmp_path / "c.jsonl"
+    Chain(ruta).append("inicio", {})
+    ctx = mp.get_context("spawn")
+    procesos = [ctx.Process(target=_escritor, args=(str(ruta), p, 15)) for p in range(5)]
+    for p in procesos:
+        p.start()
+    for p in procesos:
+        p.join(timeout=120)
+        assert p.exitcode == 0
+    chain = Chain(ruta)
+    assert chain.verify() == []
+    entries = chain.entries()
+    assert len(entries) == 1 + 5 * 15
+    assert len({e["n"] for e in entries}) == len(entries)
+
+
+def test_bloqueo_es_reentrante_y_excluye_a_otro_proceso(tmp_path):
+    import subprocess
+    import sys
+
+    from marea.protocol.registry import bloqueo
+
+    ruta = tmp_path / "c.jsonl"
+    codigo = (
+        "import sys\n"
+        "from pathlib import Path\n"
+        "from marea.errors import ProtocolError\n"
+        "from marea.protocol.registry import bloqueo\n"
+        "try:\n"
+        "    with bloqueo(Path(sys.argv[1]), espera_s=0.3):\n"
+        "        sys.exit(0)\n"
+        "except ProtocolError:\n"
+        "    sys.exit(3)\n"
+    )
+    with bloqueo(ruta), bloqueo(ruta):  # reentrante en el mismo proceso
+        Chain(ruta).append("dentro", {})
+        bloqueado = subprocess.run([sys.executable, "-c", codigo, str(ruta)], timeout=60)
+    assert bloqueado.returncode == 3
+    libre = subprocess.run([sys.executable, "-c", codigo, str(ruta)], timeout=60)
+    assert libre.returncode == 0

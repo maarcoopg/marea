@@ -4,7 +4,9 @@
   (batería, frío, flota) desde su fecha de congelación (``alta`` en la cadena; en modo vivo,
   nunca antes del inicio del vivo: el puente no se puntúa). No hereda días anteriores.
 - Día con sello válido y puntual -> se ejecuta su plan; si no (fallo, tarde, sin ejecución,
-  sello roto o commit posterior al corte según git) -> regla C. Todos los días cuentan.
+  sello roto) -> regla C. Todos los días cuentan. En modo vivo la puntualidad la acredita
+  SOLO un sello de tiempo RFC 3161 de una TSA externa (``marea.jobs.tiempo``) anterior al
+  corte; la hora de git no cuenta (la fija quien hace el commit). Sin prueba válida -> C.
 - Solo avanza mientras hay datos reales completos del día (ERA5 llega con ~6 días de
   retraso). Guarda el estado al final del último día puntuado (lo usa el plan diario).
 - Resultados: ``resultados.jsonl`` (componentes del coste por día, versionado en la rama
@@ -17,7 +19,6 @@ from __future__ import annotations
 
 import json
 import sqlite3
-import subprocess
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -27,7 +28,7 @@ import pandas as pd
 from marea.banco import Banco, load_banco
 from marea.config import DATA_ROOT
 from marea.data.loader import DataLoader, almacen, exigir_sin_entrenamiento_vivo
-from marea.jobs import horario, nucleo
+from marea.jobs import horario, nucleo, tiempo
 from marea.jobs.sellos import AlmacenVivo
 from marea.lines.lineas import _entradas
 from marea.lines.metricas import comparador
@@ -44,38 +45,27 @@ COMPONENTES = ("energia", "peajes", "exc_bruto", "desgaste", "imp_kwh", "exp_kwh
 DB_PATH = DATA_ROOT / "live.db"
 
 
-def hora_commit(estado: Path, sello_hash: str) -> pd.Timestamp | None:
-    """Hora (según git) del commit que introdujo el sello en la cadena, si hay historial."""
-    proc = subprocess.run(
-        [
-            "git",
-            "-C",
-            str(estado),
-            "log",
-            "--format=%cI",
-            "-S",
-            sello_hash,
-            "--",
-            "registry/seals.jsonl",
-        ],
-        capture_output=True,
-        text=True,
-    )
-    lineas = proc.stdout.split() if proc.returncode == 0 else []
-    return pd.Timestamp(lineas[-1]).tz_convert("UTC") if lineas else None
+def plan_aplicable(
+    alm: AlmacenVivo, version: str, dia: date, *, exigir_prueba: bool = True
+) -> tuple[dict | None, str, dict]:
+    """(plan o None, motivo, detalles de puntualidad) del día para la versión.
 
-
-def plan_aplicable(alm: AlmacenVivo, version: str, dia: date) -> tuple[dict | None, str, dict]:
-    """(plan o None, motivo, detalles de puntualidad) del día para la versión."""
+    ``exigir_prueba``: el sello solo vale con un sello de tiempo externo válido y anterior al
+    corte de sellado (modo vivo). Sin él, el día va a la regla C (nunca se excluye).
+    """
     sello = alm.sello_valido(version, dia)
     if sello is None:
         entrada = alm.por_dia(version).get(dia)
         motivo = entrada["datos"].get("motivo", "sello_invalido") if entrada else "sin_ejecucion"
         return None, motivo, {}
-    commit = hora_commit(alm.raiz, sello["hash"])
-    det = {"sello_utc": sello["ts_utc"], "commit_utc": iso_utc(commit) if commit else None}
-    if commit is not None and commit > horario.corte_sellado(dia):
-        return None, "commit_tardio", det
+    det: dict = {"sello_utc": sello["ts_utc"]}
+    if exigir_prueba:
+        prueba = tiempo.verificar(sello["hash"], alm.leer_prueba(dia, version))
+        det["tsa_utc"] = iso_utc(prueba.hora_utc) if prueba.hora_utc is not None else None
+        if not prueba.valida:
+            return None, prueba.motivo, det
+        if prueba.hora_utc > horario.corte_sellado(dia):
+            return None, "prueba_tiempo_tardia", det
     return alm.leer_plan(dia, version), "plan", det
 
 
@@ -93,6 +83,7 @@ def puntuar(
     loader: DataLoader | None = None,
     banco: Banco | None = None,
     db: Path | None = DB_PATH,
+    exigir_prueba: bool | None = None,
 ) -> dict:
     """Avanza la puntuación de todas las versiones hasta el último día con datos reales."""
     exigir_sin_entrenamiento_vivo("score_live")
@@ -116,6 +107,8 @@ def puntuar(
         desde = ini if real is None else date.fromisoformat(real["siguiente_dia"])
         if desde <= hasta:
             pendientes[version] = (desde, real)
+    # Modo vivo: la puntualidad exige el sello de tiempo externo (simulado: no hay TSA).
+    exigir = m.nombre == "vivo" if exigir_prueba is None else exigir_prueba
     nuevos = 0
     if pendientes:
         d0 = min(d for d, _ in pendientes.values())
@@ -126,7 +119,9 @@ def puntuar(
             )
             ses = fd.sesiones_reales()
             for version, (desde, real) in pendientes.items():
-                nuevos += _puntuar_version(alm, banco, fd, ses, version, desde, hasta, real)
+                nuevos += _puntuar_version(
+                    alm, banco, fd, ses, version, desde, hasta, real, exigir_prueba=exigir
+                )
     exportar(alm, banco, modo=m, db=db)
     return {"dias_nuevos": nuevos, "versiones": sorted(alm.altas()), "hasta": str(hasta)}
 
@@ -136,7 +131,9 @@ def _leer_estado(alm: AlmacenVivo, version: str) -> dict | None:
     return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else None
 
 
-def _puntuar_version(alm, banco, fd, ses, version, desde, hasta, real) -> int:
+def _puntuar_version(
+    alm, banco, fd, ses, version, desde, hasta, real, *, exigir_prueba: bool = True
+) -> int:
     sim = Simulador(banco)
     if real is None:
         r = local_midnight_utc(desde)
@@ -151,7 +148,7 @@ def _puntuar_version(alm, banco, fd, ses, version, desde, hasta, real) -> int:
             reales = fd.reales(m0, m1)
         except ValueError:
             break  # aún sin datos reales completos (ERA5)
-        plan, motivo, det = plan_aplicable(alm, version, d)
+        plan, motivo, det = plan_aplicable(alm, version, d, exigir_prueba=exigir_prueba)
         ctrl = nucleo.controlador_de(banco, plan)  # sin plan: regla C (respaldo)
         r = sim.ejecutar(_entradas(banco, reales), ses, est, ctrl)
         est = r.estado

@@ -156,3 +156,36 @@ def test_sensibilidades_registradas_y_exportadas(tmp_path, loader, zones):  # no
     assert rte["resultados"][2] is None
     assert web_export.laboratorio(reg_json)["sensibilidades_registradas"] == 2
     assert all(ev["tipo"] != TIPO for ev in web_export.laboratorio(reg_json)["eventos"])
+
+
+def test_export_marca_la_base_con_el_cliente_del_campeon():
+    """Con un campeón de ``solo_frio``, el punto base de ``cliente`` es solo_frio, no mixto."""
+    total = {
+        "dias": 2,
+        "ahorro_D_eur_dia": 0.5,
+        "fraccion_D_sobre_E": 0.4,
+        "coste_eur": {"C": 4.0, "D": 3.0},
+    }
+    reg = [
+        {
+            "tipo": TIPO,
+            "datos": {
+                "campeon": "EXP-0009",
+                "punto": p,
+                "grupo": "una_a_una",
+                "clave": p.split("[")[0],
+                "cliente": cli,
+                "nivel2": {"total": total},
+            },
+        }
+        for p, cli in (("comunes.bateria.rte[0]", "solo_frio"), ("cliente[0]", "mixto"))
+    ]
+    base = {"ahorro_D_eur_dia": 9.0, "fraccion_D_sobre_E": 0.9, "coste_eur_dia": {}, "dias": 2}
+    esc = {"campeon": "EXP-0009", "periodos": {"total": base}}
+    s = web_export.sensibilidades(esc, reg)
+    cli = next(x for x in s["una_a_una"] if x["clave"] == "cliente")
+    assert cli["valores"][1] == "solo_frio"
+    assert cli["resultados"][1]["ahorro_D_eur_dia"] == 9.0  # base = campeón (solo_frio)
+    assert cli["resultados"][0]["ahorro_D_eur_dia"] == 0.5  # mixto: punto calculado
+    assert web_export._cliente_campeon("EXP-0009", reg) == "solo_frio"
+    assert web_export._cliente_campeon("EXP-0001", []) == "mixto"

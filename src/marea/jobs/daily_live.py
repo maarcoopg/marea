@@ -13,8 +13,10 @@ Se lanza varias veces al día desde GitHub Actions (``daily-live.yml``) y decide
    worktree``) y se sella: fichero del plan + entrada ``sello`` con sus hashes, el commit y
    la ejecución de Actions. Un fallo deja ``respaldo`` (``fallo``) y el siguiente intento
    programado lo reintenta antes del corte.
-5. ``publicar``: commit y push de la carpeta de estado (rama ``sellos``). La hora del push y
-   de la ejecución la registra GitHub, no nosotros.
+5. Prueba de tiempo: sello RFC 3161 de una TSA externa sobre el hash de la entrada ``sello``
+   (``marea.jobs.tiempo``). Si la TSA falla, los intentos siguientes lo piden de nuevo
+   mientras no haya pasado el corte; sin prueba válida la puntuación aplica la regla C.
+6. ``publicar``: commit y push de la carpeta de estado (rama ``sellos``).
 
 Por qué una rama ``sellos`` y no ``main``: el proceso escribe a diario; en ``main`` cada
 mejora entra por PR y no debe mezclarse con commits automáticos (ni pelearse con ellos). La
@@ -39,7 +41,7 @@ import yaml
 from marea.banco import Banco, load_banco
 from marea.config import DATA_ROOT, PROJECT_ROOT
 from marea.data.loader import DataLoader, almacen
-from marea.jobs import datos_vivo, horario, nucleo, plan_dia
+from marea.jobs import datos_vivo, horario, nucleo, plan_dia, tiempo
 from marea.jobs.sellos import AlmacenVivo, info_ejecucion
 from marea.protocol import gitutil
 from marea.protocol.experimentos import cargar_config
@@ -80,11 +82,28 @@ class Resultado:
     sellos: list[str] = field(default_factory=list)
     respaldos: dict[str, str] = field(default_factory=dict)
     omitidas: dict[str, str] = field(default_factory=dict)
+    sin_prueba: dict[str, str] = field(default_factory=dict)
     descarga: dict | None = None
 
 
 def _error(exc: BaseException) -> str:
     return f"{type(exc).__name__}: {str(exc)[:400]}"
+
+
+def probar_tiempo(
+    alm: AlmacenVivo, entrada: dict, transporte: tiempo.Transporte, res: Resultado
+) -> bool:
+    """Sello de tiempo externo de una entrada ``sello``. Un fallo no rompe el proceso."""
+    d = entrada["datos"]
+    try:
+        token = tiempo.solicitar(entrada["hash"], transporte)
+    except Exception as exc:  # la TSA puede fallar: se reintenta en el siguiente intento
+        log.warning("Sin sello de tiempo para %s el %s: %s", d["version"], d["dia"], exc)
+        res.sin_prueba[d["version"]] = _error(exc)
+        return False
+    alm.guardar_prueba(date.fromisoformat(d["dia"]), d["version"], token)
+    res.sin_prueba.pop(d["version"], None)
+    return True
 
 
 def registrar_ausencias(alm: AlmacenVivo, hasta: date, ahora: pd.Timestamp) -> list[str]:
@@ -177,11 +196,14 @@ def ejecutar(
     versiones: list[Version] | None = None,
     loader: DataLoader | None = None,
     banco: Banco | None = None,
+    tsa: tiempo.Transporte | None = None,
 ) -> Resultado:
     """Un intento del proceso diario.
 
     ``ensayo``: planifica aunque se haya pasado el corte (nunca se publica). ``en_proceso``:
     corre las versiones con el código actual, aunque no tengan etiqueta (ensayos y pruebas).
+    ``tsa``: transporte a la autoridad de sellado de tiempo; por defecto, la TSA pública en
+    modo vivo (sin ensayo) y ninguna en los demás casos.
     """
     if ahora is None:
         # En modo simulado el reloj es simulado: el intento ocurre 10 min después de tau.
@@ -200,6 +222,8 @@ def ejecutar(
     res = Resultado(dia.isoformat(), "hecho", a_tiempo=horario.a_tiempo(dia, ahora))
     versiones = cargar_versiones(repo) if versiones is None else versiones
     codigo = info_ejecucion()["commit_codigo"] or gitutil.head_commit(repo)
+    if tsa is None and m.nombre == "vivo" and not ensayo:
+        tsa = tiempo.transporte_http()
 
     registrar_ausencias(alm, dia, ahora)
     try:
@@ -241,8 +265,12 @@ def ejecutar(
     banco_c = None
     fd_c = None
     for nombre, v, commit in trabajos:
-        if alm.sello_valido(nombre, dia):
+        sellado = alm.sello_valido(nombre, dia)
+        if sellado:
             res.omitidas[nombre] = "ya sellado"
+            sin_prueba = alm.leer_prueba(dia, nombre) is None
+            if tsa is not None and sin_prueba and ahora <= horario.corte_sellado(dia):
+                probar_tiempo(alm, sellado, tsa, res)
             continue
         if nombre not in altas:
             alta = {
@@ -294,7 +322,7 @@ def ejecutar(
                 raise nucleo.ProtocolError("El plan no corresponde a la versión y el día pedidos")
             _, sha = alm.guardar_plan(plan)
             cfg_sha = cargar_config(Path(repo) / v.config)[1] if v else None
-            alm.anotar(
+            entrada = alm.anotar(
                 "sello",
                 {
                     "dia": dia.isoformat(),
@@ -313,6 +341,8 @@ def ejecutar(
                 now=ahora,
             )
             res.sellos.append(nombre)
+            if tsa is not None:
+                probar_tiempo(alm, entrada, tsa, res)
         except Exception as exc:  # cualquier fallo -> respaldo, el día cuenta
             log.exception("Plan de %s para %s", nombre, dia)
             alm.anotar(

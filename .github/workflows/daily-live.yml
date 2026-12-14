@@ -4,7 +4,8 @@ name: Vivo diario (plan sellado)
 # Cron en UTC con varias ejecuciones: cubren CET (14:00 = 13:00 UTC) y CEST (12:00 UTC) y
 # sirven de reintentos. El proceso decide si le toca con la hora local; el corte de
 # información es fijo (14:00) en todos los intentos; tras las 23:00 de D-1 ya no sella
-# (respaldo = regla C, el día cuenta igual). La hora del push la registra GitHub.
+# (respaldo = regla C, el día cuenta igual). La puntualidad la acredita un sello de
+# tiempo RFC 3161 de una TSA pública (MAREA_TSA_URL) sobre cada sello, no la hora de git.
 on:
   schedule:
     - cron: "5 12 * * *"
@@ -31,6 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
+      MAREA_TSA_URL: https://freetsa.org/tsr
       MAREA_SEMILLA_SECRETA: ${{ secrets.MAREA_SEMILLA_SECRETA }}
       MAREA_ESIOS_TOKEN: ${{ secrets.MAREA_ESIOS_TOKEN }}
     steps:
@@ -72,6 +74,9 @@ jobs:
         run: |
           marea data fetch consumo
           rm -rf data/raw/kit data/raw/goiener
+
+      - name: Herramienta de sellos de tiempo (openssl)
+        run: openssl version
 
       - name: Plan y sello
         run: marea live diario --estado _estado --publicar
