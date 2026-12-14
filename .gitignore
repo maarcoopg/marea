@@ -1,0 +1,25 @@
+# Documentos internos: nunca se suben
+_interno/
+
+# Datos crudos, intermedios y caja fuerte
+data/raw/
+data/interim/
+data/vault/
+*.enc
+
+# Secretos
+.env
+.env.*
+!.env.example
+
+# Python / herramientas
+.venv/
+venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Web
+node_modules/
+web/dist/
