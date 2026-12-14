@@ -411,13 +411,20 @@ def _prevision_prueba(root, *, rompe: str | None = None) -> None:
         ("nan", ["nulos o NaN en columnas requeridas"]),
         ("inf", ["valores ±inf en columnas requeridas"]),
         ("tiempo", ["nulos en ts_utc o available_at"]),
+        ("tsnulo", ["nulos en ts_utc o available_at"]),
         ("rejilla", ["instantes fuera de la rejilla"]),
         ("tarde", ["no disponible a tiempo en el horizonte 1"]),
         ("columna", ["columnas requeridas ausentes"]),
     ],
 )
 def test_auditoria_de_previsiones(tmp_path, rompe, esperado):
-    _prevision_prueba(tmp_path, rompe=rompe)
+    _prevision_prueba(tmp_path, rompe=None if rompe == "tsnulo" else rompe)
+    if rompe == "tsnulo":  # un ts_utc nulo nunca cae en el rango: se mira antes del filtro
+        mes = INI.tz_convert("Europe/Madrid").strftime("%Y-%m")
+        f = tmp_path / "vault" / "meteo_prev__ecmwf_ifs025__zaragoza" / f"{mes}.parquet"
+        df = pd.read_parquet(f)
+        df.loc[5, "ts_utc"] = pd.NaT
+        df.to_parquet(f, index=False)
     fallos = caja.auditar_serie(
         "meteo_prev__ecmwf_ifs025__zaragoza",
         60,
@@ -426,7 +433,7 @@ def test_auditoria_de_previsiones(tmp_path, rompe, esperado):
         historia=INI - pd.Timedelta(days=3),
         root=tmp_path,
     )
-    if rompe in ("tarde", "rejilla"):  # el instante movido o tardío afecta también al h2
+    if rompe in ("tarde", "rejilla", "tsnulo"):  # el instante movido o tardío afecta también al h2
         assert esperado[0] in fallos
     else:
         assert fallos == esperado

@@ -274,3 +274,81 @@ def test_cli_vault_cancelar(ctx):
     assert res.exit_code == 0, res.output
     assert "cancelada (0 intentos previos)" in res.output
     assert vault.pending_request(ctx.registry) is None
+
+
+def test_cancelar_espera_a_la_evaluacion_en_curso(ctx, monkeypatch):
+    """open y cancelar no se cruzan: cancelar espera al cerrojo y revalida dentro."""
+    import threading
+
+    empezo, seguir = threading.Event(), threading.Event()
+
+    def lento(c):
+        empezo.set()
+        assert seguir.wait(30)
+        return vault.evaluador_prueba(c)
+
+    monkeypatch.setitem(vault.EVALUADORES, "prueba", lento)
+    _request(ctx)
+    commit_all(ctx.repo, "solicitud")
+    res = {}
+
+    def abrir():
+        res["open"] = vault.execute_opening(ctx, frase=FRASE, sin_ancla=True)
+
+    def cancelar():
+        try:
+            vault.cancel_request(ctx, motivo="carrera")
+        except ProtocolError as exc:
+            res["cancel"] = str(exc)
+
+    t1 = threading.Thread(target=abrir)
+    t1.start()
+    assert empezo.wait(30)
+    t2 = threading.Thread(target=cancelar)
+    t2.start()
+    t2.join(1.0)
+    assert t2.is_alive()  # bloqueada mientras la evaluación corre
+    seguir.set()
+    t1.join(30)
+    t2.join(30)
+    assert res["open"]["tipo"] == "apertura_resultado"
+    assert "ninguna solicitud pendiente" in res["cancel"]
+    tipos = [e["tipo"] for e in ctx.registry.vault_log.entries()]
+    assert "solicitud_cancelada" not in tipos
+
+
+def _iniciada_huerfana(ctx, sol):
+    ctx.registry.vault_log.append(
+        "apertura_iniciada", {"solicitud": sol["hash"], "ancla_externa": False, "intento": 1}
+    )
+
+
+def test_cancelar_exige_cerrar_el_intento_interrumpido(ctx):
+    sol = _request(ctx)
+    _iniciada_huerfana(ctx, sol)  # proceso matado a mitad de la evaluación
+    with pytest.raises(ProtocolError, match="sin terminar"):
+        vault.cancel_request(ctx, motivo="parar")
+    cerrado = vault.close_interrupted(ctx)
+    assert cerrado["tipo"] == "apertura_fallida"
+    assert cerrado["datos"]["error_tipo"] == "interrumpido" and cerrado["datos"]["intento"] == 1
+    assert vault.close_interrupted(ctx) is None
+    entry = vault.cancel_request(ctx, motivo="parar")
+    assert [i["error_tipo"] for i in entry["datos"]["intentos"]] == ["interrumpido"]
+
+
+def test_open_cierra_el_intento_interrumpido_y_reintenta(ctx):
+    sol = _request(ctx)
+    _iniciada_huerfana(ctx, sol)
+    commit_all(ctx.repo, "solicitud")
+    out = vault.execute_opening(ctx, frase=FRASE, sin_ancla=True)
+    assert out["tipo"] == "apertura_resultado"
+    entradas = ctx.registry.vault_log.entries()
+    assert [e["tipo"] for e in entradas] == [
+        "apertura_solicitada",
+        "apertura_iniciada",
+        "apertura_fallida",
+        "apertura_iniciada",
+        "apertura_resultado",
+    ]
+    assert entradas[2]["datos"]["error_tipo"] == "interrumpido"
+    assert entradas[3]["datos"]["intento"] == 2
