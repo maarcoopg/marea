@@ -1,0 +1,59 @@
+name: Vivo puntuación
+
+# Simulación continua con datos reales (ERA5 llega con ~6 días de retraso) y export
+# estático (web-data/) en la rama `sellos`. Cada versión se puntúa solo desde su congelación.
+on:
+  schedule:
+    - cron: "15 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: marea-vivo
+  cancel-in-progress: false
+
+jobs:
+  puntuar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      MAREA_SEMILLA_SECRETA: ${{ secrets.MAREA_SEMILLA_SECRETA }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Instalar
+        run: pip install -e .
+
+      - name: Estado del vivo (rama sellos)
+        run: bash .github/scripts/estado-sellos.sh _estado
+
+      - name: Datos (caché de Actions)
+        uses: actions/cache@v4
+        with:
+          path: data
+          key: marea-datos-vivo-${{ github.run_id }}
+          restore-keys: marea-datos-vivo-
+
+      - name: Perfil de consumo (si la caché no lo trae)
+        run: |
+          if [ ! -f data/perfiles/perfil_consumo.parquet ]; then
+            marea data fetch consumo && rm -rf data/raw/kit data/raw/goiener
+          fi
+
+      - name: Descarga incremental (meteo real y precios)
+        run: marea live descargar
+
+      - name: Verificar sellos
+        run: marea live verificar --estado _estado
+
+      - name: Puntuar y exportar
+        run: marea live puntuar --estado _estado --publicar
