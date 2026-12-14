@@ -50,6 +50,8 @@ SPA de Hansen (descriptivo, no es puerta) en la última promoción: p = 30/2000 
 | EXP-0002 | 2026-12-14T16:57:25Z | 869903bf1e | sí | 0.0000 | 0.0000 | 8.153 -> 8.153 |
 | EXP-0003 | 2026-12-14T16:57:42Z | 869903bf1e | sí | 0.0000 | 0.0000 | 8.219 -> 8.219 |
 | EXP-0004 | 2026-12-14T16:58:22Z | 869903bf1e | sí | 0.0000 | 0.0000 | 8.427 -> 8.427 |
+| EXP-0008 | 2026-12-14T19:36:52Z | 4e2b5a806a | sí | 0.0000 | 0.0000 | 8.453 -> 8.453 |
+| EXP-0009 | 2026-12-14T19:37:32Z | 4e2b5a806a | sí | 0.0000 | 0.0000 | 8.524 -> 8.524 |
 
 ## Análisis de diagnóstico (no son candidatos; no cuentan en N)
 
@@ -59,3 +61,30 @@ SPA de Hansen (descriptivo, no es puerta) en la última promoción: p = 30/2000 
 | oraculos-E1 | precio | 8.36 | 9.23 | 86.6% | 869903bf1e |
 | oraculos-E1 | series | 9.38 | 10.49 | 98.0% | 869903bf1e |
 | oraculos-E1 | consumo | 7.72 | 8.92 | 82.2% | 869903bf1e |
+
+## Sensibilidades del banco (análisis sobre el campeón; no cuentan en N)
+
+Cada punto recalcula todas las líneas con el banco modificado; ahorro frente al C* de esa variante.
+
+| Punto | Campeón | Ahorro total EUR/día | Comparador | Fracción vs E | Commit |
+|---|---|---:|---|---:|---|
+| comunes.bateria.coste_desgaste_eur_kwh[2] | EXP-0008 | 9.02 | C2 | 86.2% | 4e2b5a806a |
+| comunes.bateria.rte[0] | EXP-0008 | 8.41 | C2 | 82.9% | 4e2b5a806a |
+| precios.margen_mas_ajustes_eur_kwh[0] | EXP-0008 | 7.69 | C2 | 83.9% | 4e2b5a806a |
+| comunes.bateria.rte[2] | EXP-0008 | 8.51 | C2 | 82.9% | 4e2b5a806a |
+| comunes.bateria.coste_desgaste_eur_kwh[0] | EXP-0008 | 9.55 | C2 | 82.8% | 4e2b5a806a |
+| cliente[2] | EXP-0008 | 2.67 | C2 | 74.3% | 4e2b5a806a |
+| precios.margen_mas_ajustes_eur_kwh[2] | EXP-0008 | 9.87 | C2 | 82.1% | 4e2b5a806a |
+| cliente[1] | EXP-0008 | 6.86 | C2 | 83.3% | 4e2b5a806a |
+| precios.excedentes.delta_eur_kwh[2] | EXP-0008 | 8.84 | C2 | 82.0% | 4e2b5a806a |
+| precios.excedentes.delta_eur_kwh[0] | EXP-0008 | 8.21 | C2 | 83.8% | 4e2b5a806a |
+| comunes.frio.capacidad_termica_kwh_k[2] | EXP-0008 | 10.49 | C2 | 85.8% | 4e2b5a806a |
+| comunes.frio.capacidad_termica_kwh_k[0] | EXP-0008 | 7.02 | C2 | 80.5% | 4e2b5a806a |
+| comunes.limite_vertido_kw[0] | EXP-0008 | 10.18 | C2 | 79.8% | 4e2b5a806a |
+| comunes.bateria.ventana_soc[0] | EXP-0008 | 8.47 | C2 | 82.6% | 4e2b5a806a |
+| comunes.bateria.ventana_soc[2] | EXP-0008 | 8.39 | C2 | 83.5% | 4e2b5a806a |
+| comunes.limite_vertido_kw[2] | EXP-0008 | 8.45 | C2 | 82.8% | 4e2b5a806a |
+| precios.compra.coef_perdidas[1] | EXP-0008 | 9.13 | C2 | 82.6% | 4e2b5a806a |
+| pesimista | EXP-0008 | 9.06 | C2 | 86.3% | 4e2b5a806a |
+| escenario[1] | EXP-0008 | 8.62 | C2 | 83.5% | 4e2b5a806a |
+| optimista | EXP-0008 | 9.71 | C2 | 83.0% | 4e2b5a806a |
