@@ -2,8 +2,8 @@
 
 Generado por `marea` a partir de `registry/experiments.jsonl`. No editar a mano.
 
-- Candidatos evaluados (N global, no reiniciable): **7**
-- En el ranking (árbol limpio): 7; borradores: 0
+- Candidatos evaluados (N global, no reiniciable): **9**
+- En el ranking (árbol limpio): 9; borradores: 0
 - Caja fuerte: abierta **0/1** veces
 
 | ID | Fecha (UTC) | Estado | Commit | Hipótesis |
@@ -15,10 +15,12 @@ Generado por `marea` a partir de `registry/experiments.jsonl`. No editar a mano.
 | EXP-0005 | 2026-12-14T17:01:07Z | ranking | 731beadb51 | E4: E3 + corrección LightGBM de la FV (residuo pvlib frente a FV observada ERA5; Pulso congelado, 365 días, mensual). Config experimentos/E4.yaml. Motivo: diagnóstico oraculos-E1 (FV perfecta +0,41 EUR/día, precio perfecto +0,68). Espero bajar nMAE FV y sumar a la mejora de precio de E3 hasta superar el efecto mínimo frente a E1; sesgo FV dentro de la guarda. |
 | EXP-0006 | 2026-12-14T17:01:09Z | ranking | 731beadb51 | E5: E4 + consumo base con LightGBM (perfil estacional, calendario, meteo prevista; Pulso congelado, 365 días). Config experimentos/E5.yaml. Motivo: consumo perfecto +0,23 EUR/día sobre E1. Espero menor nMAE de consumo que el estacional y algo más de ahorro que E4. |
 | EXP-0007 | 2026-12-14T17:01:12Z | ranking | 731beadb51 | E6: E4 + valor terminal de la batería = cuantil 75 % del precio de compra previsto del último día de la ventana (en vez de la media), fijado a priori. Config experimentos/E6.yaml. Espero que la batería no se vacíe al final de D+1 por infravalorar la energía guardada y una mejora pequeña sobre E4; puede ser nula. |
+| EXP-0008 | 2026-12-14T18:19:44Z | ranking | 1409e86864 | E7: E3 + consumo base LightGBM, sin la corrección LightGBM de la FV (decidido antes de correr: E4 empeoró FV y EUR; el consumo LGBM de E5 mejoró). Config experimentos/E7.yaml. Regla v2. Espero ~+0,3 EUR/día frente a E1 (E3 +0,27 más el consumo) con IC95 > 0 en bloques de 7 y 14 días y mejora en Dev-A y Dev-B: promoción con la regla v2. |
+| EXP-0009 | 2026-12-14T18:19:46Z | ranking | 1409e86864 | E8: E7 + precio D+1 con meteo prevista de cuatro puntos eólicos más (Lugo, Burgos, Albacete, Tarifa). Config experimentos/E8.yaml. Regla v2. Espero bajar el MAE del precio D+1 frente a E3/E7 (17,6 EUR/MWh) y más ahorro que E7; si el MAE no baja, no espero mejora en EUR. |
 
 ## Resultados en Desarrollo (exploratorio; cliente HIPOTÉTICO y SIMULADO)
 
-- Experimentos con resultado: **7** (de N = 7)
+- Experimentos con resultado: **7** (de N = 9)
 - Campeón vigente: **EXP-0002**
 - Ahorro = coste(C*) - coste(D), C* = la mejor de C y C2 en cada periodo; EUR sin impuestos ni término de potencia. Fracción = ahorro(D) / ahorro(E) (E = oráculo del horizonte, no es un techo global).
 
