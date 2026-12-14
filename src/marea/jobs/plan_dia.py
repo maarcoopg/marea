@@ -70,6 +70,9 @@ def plan_version(
     banco = banco or load_banco(cfg.get("cliente", "mixto"))
     nucleo.comprobar_tarifa(banco, dia)
     modo.comprobar_dia(dia)
+    # Planificar = alimentar previsores: con vivo_entrenamiento (caja y puente, solo lectura
+    # para entrenar). El plan no contiene ninguna métrica de fechas de la caja.
+    modo = modo.para_entrenar()
     t = horario.tau(dia)
     m0 = local_midnight_utc(dia)
     m1 = local_midnight_utc(dia + timedelta(days=1))
