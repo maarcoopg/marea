@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
@@ -42,6 +44,17 @@ class Settings:
     @property
     def registry(self) -> Registry:
         return Registry(self.raiz / REGISTRY_DIRNAME, repo=self.raiz)
+
+    @property
+    def informes(self) -> Path:
+        """``reports/`` de la raíz, o la carpeta compartida de ``MAREA_INFORMES``."""
+        env = os.environ.get("MAREA_INFORMES")
+        return Path(env).expanduser().resolve() if env else self.raiz / "reports"
+
+    @property
+    def base_informes(self) -> Path:
+        """Carpeta desde la que se resuelven las rutas ``reports/...`` del registro."""
+        return self.informes.parent
 
 
 @app.callback()
@@ -136,7 +149,7 @@ def exp_run(
             config.resolve(),
             registry=ctx.obj.registry,
             zones_path=ctx.obj.zonas,
-            informes=ctx.obj.raiz / "reports",
+            informes=ctx.obj.informes,
         )
     except ProtocolError as exc:
         raise _fail(exc) from exc
@@ -156,6 +169,13 @@ def exp_verify(
     ctx: typer.Context,
     exp_id: Annotated[str, typer.Argument(help="ID del experimento ya puntuado.")],
     config: Annotated[Path, typer.Option(help="YAML con el que se registró (mismos bytes).")],
+    restaurar: Annotated[
+        bool,
+        typer.Option(
+            help="Si faltan los artefactos del experimento, compara con el hash registrado "
+            "y, si coincide byte a byte, los restaura en reports/experimentos/<id>."
+        ),
+    ] = False,
 ) -> None:
     """Re-ejecuta un experimento con el código actual y compara (no cuenta en N)."""
     from marea.protocol.experimentos import verificar_experimento
@@ -165,14 +185,20 @@ def exp_verify(
             exp_id,
             config.resolve(),
             registry=ctx.obj.registry,
-            raiz=ctx.obj.raiz,
+            raiz=ctx.obj.base_informes,
             zones_path=ctx.obj.zonas,
-            informes=ctx.obj.raiz / "reports",
+            informes=ctx.obj.informes,
+            restaurar=restaurar,
         )
     except ProtocolError as exc:
         raise _fail(exc) from exc
     v = out["verificacion"]
     typer.echo(f"{exp_id}: {'coincide' if v['coincide'] else 'NO coincide'}")
+    if "restaurado" in v:
+        typer.echo(
+            f"  hash de dias.parquet igual al registrado: {v['dias_sha256_coincide']}; "
+            f"restaurado: {v['restaurado']}"
+        )
     typer.echo(f"  máx. dif. EUR/día por línea: {v.get('max_dif_eur_dia')}")
     typer.echo(f"  ahorro D EUR/día (registrado, ahora): {v['ahorro_D_eur_dia']}")
 
@@ -194,7 +220,7 @@ def exp_analisis(
             variante,
             registry=ctx.obj.registry,
             zones_path=ctx.obj.zonas,
-            informes=ctx.obj.raiz / "reports",
+            informes=ctx.obj.informes,
         )
     except ProtocolError as exc:
         raise _fail(exc) from exc
@@ -205,6 +231,38 @@ def exp_analisis(
             f"{per}: ahorro {m['ahorro_D_eur_dia']} EUR/día, fracción vs E "
             f"{m['fraccion_D_sobre_E']}"
         )
+
+
+@exp_app.command("sensibilidades")
+def exp_sensibilidades(
+    ctx: typer.Context,
+    config: Annotated[Path, typer.Option(help="YAML registrado del campeón (mismos bytes).")],
+    procesos: Annotated[int, typer.Option(help="Puntos en paralelo (0 = automático).")] = 0,
+    solo: Annotated[
+        list[str] | None, typer.Option(help="Solo estos puntos, p. ej. 'comunes.bateria.rte[0]'.")
+    ] = None,
+) -> None:
+    """Sensibilidades predefinidas del banco sobre el campeón (análisis; no cuenta en N)."""
+    from marea.protocol.sensibilidades import (
+        correr_sensibilidades,
+        procesos_por_defecto,
+        resumen_texto,
+    )
+
+    t0 = time.perf_counter()
+    try:
+        hechos = correr_sensibilidades(
+            config.resolve(),
+            registry=ctx.obj.registry,
+            zones_path=ctx.obj.zonas,
+            informes=ctx.obj.informes,
+            procesos=procesos or procesos_por_defecto(),
+            solo=solo,
+            al_terminar=lambda p, d: typer.echo(resumen_texto(d)),
+        )
+    except ProtocolError as exc:
+        raise _fail(exc) from exc
+    typer.echo(f"{len(hechos)} puntos registrados en {time.perf_counter() - t0:.0f} s")
 
 
 @exp_app.command("cambio-regla")
@@ -238,7 +296,7 @@ def exp_promote(
     from marea.protocol.experimentos import promover
 
     try:
-        d = promover(exp_id, registry=ctx.obj.registry, raiz=ctx.obj.raiz)
+        d = promover(exp_id, registry=ctx.obj.registry, raiz=ctx.obj.base_informes)
     except ProtocolError as exc:
         raise _fail(exc) from exc
     typer.echo(f"{exp_id}: {'PROMOVIDO' if d['aceptada'] else 'rechazado'}")

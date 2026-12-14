@@ -21,7 +21,11 @@ REGISTRY_DIRNAME = "registry"
 # Almacén de datos (fuera de git): crudos en data/raw, series en data/series y data/vault.
 DATA_ROOT: Path = Path(os.environ.get("MAREA_DATOS", PROJECT_ROOT / "data")).expanduser().resolve()
 RAW_ROOT: Path = DATA_ROOT / "raw"
-REPORTS_DIR: Path = PROJECT_ROOT / "reports"
+# Informes (fuera de git). MAREA_INFORMES permite compartir una carpeta entre worktrees; debe
+# llamarse ``reports`` porque el registro guarda las rutas como ``reports/...``.
+REPORTS_DIR: Path = (
+    Path(os.environ.get("MAREA_INFORMES", PROJECT_ROOT / "reports")).expanduser().resolve()
+)
 
 # --- Tiempo ----------------------------------------------------------------
 # Todo se guarda en UTC; las decisiones y las fechas de zona usan la hora de España.

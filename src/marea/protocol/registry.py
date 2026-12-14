@@ -263,6 +263,7 @@ class Registry:
             ]
         lines += self._notas_cambios(entries)
         lines += self._tabla_verificaciones(entries) + self._tabla_analisis(entries)
+        lines += self._tabla_sensibilidades(entries)
         return lines
 
     @staticmethod
@@ -335,6 +336,32 @@ class Registry:
                 f"| {d['analisis']} | {d['variante']} | {_num(n2['dev_a']['ahorro_D_eur_dia'])} | "
                 f"{_num(n2['dev_b']['ahorro_D_eur_dia'])} | "
                 f"{'-' if frac is None else f'{frac:.1%}'} | {(d.get('commit') or '-')[:10]} |"
+            )
+        return lines
+
+    @staticmethod
+    def _tabla_sensibilidades(entries: list[dict]) -> list[str]:
+        sen = [e for e in entries if e["tipo"] == "analisis_sensibilidad"]
+        if not sen:
+            return []
+        lines = [
+            "",
+            "## Sensibilidades del banco (análisis sobre el campeón; no cuentan en N)",
+            "",
+            "Cada punto recalcula todas las líneas con el banco modificado; ahorro frente al "
+            "C* de esa variante.",
+            "",
+            "| Punto | Campeón | Ahorro total EUR/día | Comparador | Fracción vs E | Commit |",
+            "|---|---|---:|---|---:|---|",
+        ]
+        for e in sen:
+            d = e["datos"]
+            t = d["nivel2"]["total"]
+            frac = t["fraccion_D_sobre_E"]
+            lines.append(
+                f"| {d['punto']} | {d['campeon']} | {_num(t['ahorro_D_eur_dia'])} | "
+                f"{t['comparador']} | {'-' if frac is None else f'{frac:.1%}'} | "
+                f"{(d.get('commit') or '-')[:10]} |"
             )
         return lines
 

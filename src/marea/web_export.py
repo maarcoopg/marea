@@ -72,6 +72,7 @@ def _r(x, n=3):
 def laboratorio(reg: list[dict]) -> dict:
     exps: dict[str, dict] = {}
     otros, campeones = [], []
+    sens = 0
     for e in reg:
         d, tipo = e["datos"], e["tipo"]
         base = {"n": e["n"], "ts_utc": e["ts_utc"], "hash": e["hash"]}
@@ -126,6 +127,8 @@ def laboratorio(reg: list[dict]) -> dict:
                     "ahorro_total_eur_dia": d["nivel2"]["total"]["ahorro_D_eur_dia"],
                 }
             )
+        elif tipo == "analisis_sensibilidad":
+            sens += 1  # se publican en sensibilidades.json
         else:
             # Cualquier otro evento (bloqueos, cambios de regla del umbral...) se publica tal cual.
             otros.append({**base, "tipo": tipo, "datos": d})
@@ -138,6 +141,7 @@ def laboratorio(reg: list[dict]) -> dict:
         "historial_campeon": campeones,
         "experimentos": sorted(exps.values(), key=lambda x: x["id"]),
         "eventos": otros,
+        "sensibilidades_registradas": sens,
         "registro_entradas": len(reg),
         "registro_ultimo_hash": reg[-1]["hash"] if reg else None,
     }
@@ -307,34 +311,72 @@ def dias_ejemplo(salida: Path, lab: dict) -> list[dict]:
 # --- sensibilidades ----------------------------------------------------------------------
 
 
-def sensibilidades(esc: dict) -> dict:
+def _resultado_sens(n2_total: dict) -> dict:
+    """Contrato de la web: {ahorro_D_eur_dia, fraccion_D_sobre_E, coste_eur_dia, dias}."""
+    n = n2_total["dias"]
+    return {
+        "ahorro_D_eur_dia": n2_total["ahorro_D_eur_dia"],
+        "fraccion_D_sobre_E": n2_total["fraccion_D_sobre_E"],
+        "coste_eur_dia": {k: round(v / n, 3) for k, v in n2_total["coste_eur"].items()},
+        "dias": n,
+    }
+
+
+def sensibilidades(esc: dict, reg: list[dict] | None = None) -> dict:
+    """Sensibilidades del banco con los puntos registrados (``analisis_sensibilidad``).
+
+    Los puntos iguales al banco base llevan el resultado del campeón; los que no se han
+    calculado van con ``null``.
+    """
+    from marea.protocol.sensibilidades import TIPO, puntos
+
     s = yaml.safe_load(SENSIBILIDADES.read_text("utf-8"))
     base = esc["periodos"]["total"]
+    res_base = {
+        "ahorro_D_eur_dia": base["ahorro_D_eur_dia"],
+        "fraccion_D_sobre_E": base["fraccion_D_sobre_E"],
+        "coste_eur_dia": base["coste_eur_dia"],
+        "dias": base["dias"],
+    }
+    hechos = {
+        e["datos"]["punto"]: _resultado_sens(e["datos"]["nivel2"]["total"])
+        for e in reg or []
+        if e["tipo"] == TIPO and e["datos"]["campeon"] == esc["campeon"]
+    }
+    pts = {p.id: p for p in puntos(path=SENSIBILIDADES)}
+
+    def valor(pid: str):
+        if pts[pid].base:
+            return res_base
+        return hechos.get(pid)
+
     params = []
     for clave, valores in s["una_a_una"].items():
         params.append(
             {
                 "clave": clave,
                 "valores": valores,
-                "resultados": [None for _ in valores],  # {ahorro_D_eur_dia, fraccion_vs_E, ...}
+                "resultados": [valor(f"{clave}[{i}]") for i in range(len(valores))],
             }
         )
+    combinadas = {k: {"parametros": v, "resultado": valor(k)} for k, v in s["combinadas"].items()}
+    todos = [r for x in params for r in x["resultados"]] + [
+        c["resultado"] for c in combinadas.values()
+    ]
+    calculados = sum(r is not None for r in todos)
+    estado = "completo" if calculados == len(todos) else "parcial" if hechos else "pendiente"
     return {
         "aviso": AVISO_DEV,
-        "estado": "pendiente",
+        "estado": estado,
         "version_banco": s["version"],
         "campeon": esc["campeon"],
-        "base": {
-            "ahorro_D_eur_dia": base["ahorro_D_eur_dia"],
-            "fraccion_D_sobre_E": base["fraccion_D_sobre_E"],
-            "coste_eur_dia": base["coste_eur_dia"],
-            "dias": base["dias"],
-        },
+        "base": res_base,
         "una_a_una": params,
-        "combinadas": {k: {"parametros": v, "resultado": None} for k, v in s["combinadas"].items()},
+        "combinadas": combinadas,
         "contrato": (
-            "Cada resultado, cuando exista: {ahorro_D_eur_dia, fraccion_D_sobre_E, "
-            "coste_eur_dia: {A,B,C,C2,D,E}, dias}. null = sin calcular."
+            "Cada resultado: {ahorro_D_eur_dia, fraccion_D_sobre_E, "
+            "coste_eur_dia: {A,B,C,C2,D,E}, dias}; ahorro de D frente al C* de la misma "
+            "variante (todas las líneas recalculadas). null = sin calcular."
         ),
     }
 
@@ -422,7 +464,7 @@ def main(argv: list[str] | None = None) -> int:
     esc = escalones(lab)
     _json(a.salida / "laboratorio.json", lab)
     _json(a.salida / "escalones.json", esc)
-    _json(a.salida / "sensibilidades.json", sensibilidades(esc))
+    _json(a.salida / "sensibilidades.json", sensibilidades(esc, reg))
     ensayo_vivo(a.salida, lab)
     if not a.sin_dias:
         dias_ejemplo(a.salida, lab)

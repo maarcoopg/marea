@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import time
 from datetime import date, timedelta
 from pathlib import Path
@@ -206,8 +207,17 @@ def metricas_nivel2(dias: pd.DataFrame, zones: Zones) -> dict:
 
 
 def huella_fijas(banco: Banco, fuente: FuenteDatos, desde: date, hasta: date, zonas_sha: str):
-    """Todo lo que determina las líneas fijas: banco, zonas, rango, código, datos y entorno."""
-    return {
+    """Todo lo que determina las líneas fijas: banco, zonas, rango, código, datos y entorno.
+
+    Las sensibilidades no cambian el hash del banco: sus cambios y el escenario entran en la
+    huella (solo si no son los de base, para no invalidar las cachés existentes).
+    """
+    extra = {}
+    if banco.cambios:
+        extra["cambios"] = json.dumps(banco.cambios, sort_keys=True)
+    if banco.escenario != "base":
+        extra["escenario"] = banco.escenario
+    return extra | {
         "banco_sha256": banco.sha256,
         "zonas_sha256": zonas_sha,
         "cliente": banco.cliente.nombre,
@@ -470,6 +480,17 @@ def comparar_dias(nuevo: pd.DataFrame, viejo: pd.DataFrame) -> dict:
     return {"mismos_dias": True, "max_dif_eur_dia": dif, "columnas": cols}
 
 
+def comparar_registrado(nuevo: pd.DataFrame, previo: dict) -> dict:
+    """Sin el Parquet original: diferencia de coste medio diario por línea frente al registro."""
+    tot = previo["nivel2"]["total"]
+    n = tot["dias"]
+    if len(nuevo) != n:
+        return {"mismos_dias": False, "sin_original": True}
+    cols = [c for c in tot["coste_eur"] if c in nuevo.columns]
+    dif = {c: abs(float(nuevo[c].sum()) - tot["coste_eur"][c]) / n for c in cols}
+    return {"mismos_dias": True, "max_dif_eur_dia": dif, "columnas": cols, "sin_original": True}
+
+
 def verificar_experimento(
     exp_id: str,
     config: Path,
@@ -485,11 +506,17 @@ def verificar_experimento(
     informes: Path | None = REPORTS_DIR,
     comprobar_git: bool = True,
     series: dict | None = None,
+    restaurar: bool = False,
 ) -> dict:
     """Re-ejecuta un experimento ya puntuado con el código ACTUAL y compara sus cifras.
 
     No crea resultado ni cuenta en N: registra una entrada ``verificacion``. La
     configuración debe ser byte a byte la del commit con el que se registró.
+
+    ``restaurar``: si faltan los artefactos del experimento (``reports/`` está fuera de git),
+    compara con lo registrado (hash de ``dias.parquet`` y costes de nivel 2) y, solo si el
+    Parquet nuevo es idéntico byte a byte al registrado, copia la re-ejecución a la carpeta
+    del experimento (con su ``resumen.json`` registrado).
     """
     zones = zones or load_zones(zones_path)
     entrada = experimento(registry, exp_id)
@@ -520,7 +547,14 @@ def verificar_experimento(
         series=series,
     )
     r = out["resumen"]
-    cmp = comparar_dias(out["dias"], _dias(registry, exp_id, raiz).reset_index())
+    original = raiz / previo["informe"] / "dias.parquet"
+    falta = not original.is_file()
+    if falta and not restaurar:
+        raise ProtocolError(f"Falta {original}: usa --restaurar para regenerarlo")
+    if falta:
+        cmp = comparar_registrado(out["dias"], previo)
+    else:
+        cmp = comparar_dias(out["dias"], _dias(registry, exp_id, raiz).reset_index())
     n1_dif = {
         k: abs(r["nivel1"][k] - previo["nivel1"][k]) for k in previo["nivel1"] if k in r["nivel1"]
     }
@@ -547,6 +581,16 @@ def verificar_experimento(
         "entorno_lock_sha256": r["entorno"]["lock_sha256"],
         "informe": r.get("informe"),
     }
+    if falta:
+        nuevo_sha = r.get("dias_sha256")
+        datos["dias_sha256_coincide"] = nuevo_sha == previo.get("dias_sha256")
+        datos["coincide"] = bool(coincide and datos["dias_sha256_coincide"])
+        datos["restaurado"] = False
+        if datos["coincide"] and salida is not None:
+            destino = raiz / previo["informe"]
+            shutil.copytree(salida, destino, dirs_exist_ok=True)
+            _json(destino / "resumen.json", {"aviso": AVISO, **previo})
+            datos["restaurado"] = provenance.file_sha256(destino / "dias.parquet") == nuevo_sha
     if salida is not None:
         _json(salida / "verificacion.json", {"aviso": AVISO, **datos, "resumen": r})
     registry.experiments.append("verificacion", datos)
