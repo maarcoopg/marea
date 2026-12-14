@@ -1,0 +1,25 @@
+# E7: E3 + consumo base con LightGBM, SIN la corrección LightGBM de la FV.
+# Mejor combinación conocida, decidida ANTES de correr con lo ya puntuado (no con E7):
+# - la corrección de FV (E4) empeoró la FV (nMAE 0,120 -> 0,127, sesgo -0,005 -> +0,008) y
+#   los EUR (E4 8,384 < E3 8,427 EUR/día): fuera;
+# - el consumo LightGBM (E5 frente a E4) bajó el nMAE de consumo 0,157 -> 0,132 y sumó
+#   +0,025 EUR/día: dentro.
+# Hiperparámetros congelados de Pulso, 365 días, reentrenamiento mensual. Regla v2.
+nombre: E7-precio-consumo-lgbm
+cliente: mixto
+reentrenamiento: {cadencia: mensual}
+previsores:
+  precio:
+    tipo: lgbm
+    ventana_dias: 365
+    objetivo: regression_l1
+    puntos: [zaragoza, madrid, sevilla, badajoz]
+  fv:
+    tipo: meteo_pvlib
+    serie: meteo_prev__ecmwf_ifs025__zaragoza
+    respaldo: meteo_prev__icon_eu__zaragoza
+  t_ext:
+    tipo: meteo
+    serie: meteo_prev__ecmwf_ifs025__zaragoza
+    respaldo: meteo_prev__icon_eu__zaragoza
+  consumo: {tipo: lgbm, ventana_dias: 365}

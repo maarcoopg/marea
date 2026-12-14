@@ -207,6 +207,28 @@ def exp_analisis(
         )
 
 
+@exp_app.command("cambio-regla")
+def exp_cambio_regla(
+    ctx: typer.Context,
+    version: Annotated[str, typer.Argument(help="Versión de la regla de promoción (v1, v2).")],
+    motivo: Annotated[str, typer.Option(help="Por qué se cambia.")],
+    aprobado_por: Annotated[str, typer.Option(help="Quién lo aprueba.")],
+) -> None:
+    """Registra un cambio de la regla de promoción (rige para lo registrado después)."""
+    from marea.protocol.experimentos import registrar_cambio_regla
+
+    try:
+        e = registrar_cambio_regla(
+            ctx.obj.registry, version, motivo=motivo, aprobado_por=aprobado_por
+        )
+    except ProtocolError as exc:
+        raise _fail(exc) from exc
+    d = e["datos"]
+    typer.echo(
+        f"Regla {d['version_anterior']} -> {d['version_regla']} registrada ({e['hash'][:10]})"
+    )
+
+
 @exp_app.command("promote")
 def exp_promote(
     ctx: typer.Context,

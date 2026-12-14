@@ -2,8 +2,8 @@
 
 Generado por `marea` a partir de `registry/experiments.jsonl`. No editar a mano.
 
-- Candidatos evaluados (N global, no reiniciable): **7**
-- En el ranking (árbol limpio): 7; borradores: 0
+- Candidatos evaluados (N global, no reiniciable): **9**
+- En el ranking (árbol limpio): 9; borradores: 0
 - Caja fuerte: abierta **0/1** veces
 
 | ID | Fecha (UTC) | Estado | Commit | Hipótesis |
@@ -15,24 +15,32 @@ Generado por `marea` a partir de `registry/experiments.jsonl`. No editar a mano.
 | EXP-0005 | 2026-12-14T17:01:07Z | ranking | 731beadb51 | E4: E3 + corrección LightGBM de la FV (residuo pvlib frente a FV observada ERA5; Pulso congelado, 365 días, mensual). Config experimentos/E4.yaml. Motivo: diagnóstico oraculos-E1 (FV perfecta +0,41 EUR/día, precio perfecto +0,68). Espero bajar nMAE FV y sumar a la mejora de precio de E3 hasta superar el efecto mínimo frente a E1; sesgo FV dentro de la guarda. |
 | EXP-0006 | 2026-12-14T17:01:09Z | ranking | 731beadb51 | E5: E4 + consumo base con LightGBM (perfil estacional, calendario, meteo prevista; Pulso congelado, 365 días). Config experimentos/E5.yaml. Motivo: consumo perfecto +0,23 EUR/día sobre E1. Espero menor nMAE de consumo que el estacional y algo más de ahorro que E4. |
 | EXP-0007 | 2026-12-14T17:01:12Z | ranking | 731beadb51 | E6: E4 + valor terminal de la batería = cuantil 75 % del precio de compra previsto del último día de la ventana (en vez de la media), fijado a priori. Config experimentos/E6.yaml. Espero que la batería no se vacíe al final de D+1 por infravalorar la energía guardada y una mejora pequeña sobre E4; puede ser nula. |
+| EXP-0008 | 2026-12-14T18:19:44Z | ranking | 1409e86864 | E7: E3 + consumo base LightGBM, sin la corrección LightGBM de la FV (decidido antes de correr: E4 empeoró FV y EUR; el consumo LGBM de E5 mejoró). Config experimentos/E7.yaml. Regla v2. Espero ~+0,3 EUR/día frente a E1 (E3 +0,27 más el consumo) con IC95 > 0 en bloques de 7 y 14 días y mejora en Dev-A y Dev-B: promoción con la regla v2. |
+| EXP-0009 | 2026-12-14T18:19:46Z | ranking | 1409e86864 | E8: E7 + precio D+1 con meteo prevista de cuatro puntos eólicos más (Lugo, Burgos, Albacete, Tarifa). Config experimentos/E8.yaml. Regla v2. Espero bajar el MAE del precio D+1 frente a E3/E7 (17,6 EUR/MWh) y más ahorro que E7; si el MAE no baja, no espero mejora en EUR. |
 
 ## Resultados en Desarrollo (exploratorio; cliente HIPOTÉTICO y SIMULADO)
 
-- Experimentos con resultado: **7** (de N = 7)
-- Campeón vigente: **EXP-0002**
+- Experimentos con resultado: **9** (de N = 9)
+- Campeón vigente: **EXP-0008**
 - Ahorro = coste(C*) - coste(D), C* = la mejor de C y C2 en cada periodo; EUR sin impuestos ni término de potencia. Fracción = ahorro(D) / ahorro(E) (E = oráculo del horizonte, no es un techo global).
 
-| ID | Nombre | Ahorro Dev-A EUR/día | Ahorro Dev-B EUR/día | Ahorro total EUR | Fracción vs E | MAE precio D+1 EUR/MWh | nMAE FV | Sesgo FV | nMAE consumo | Promoción |
-|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| EXP-0001 | E0 | 5.92 | 6.83 | 4271 | 63.0% | 19.5 | 0.254 | +0.007 | 0.183 | sí (inicial) |
-| EXP-0002 | E1 | 7.52 | 8.68 | 5422 | 79.9% | 19.5 | 0.120 | -0.005 | 0.183 | sí |
-| EXP-0003 | E2 | 7.61 | 8.72 | 5466 | 80.6% | 19.5 | 0.120 | -0.005 | 0.157 | no: efecto 0.066 EUR/día <= mínimo 0.500 |
-| EXP-0004 | E3 | 7.87 | 8.88 | 5604 | 82.6% | 17.6 | 0.120 | -0.005 | 0.157 | no: efecto 0.274 EUR/día <= mínimo 0.500 |
-| EXP-0005 | E4 | 7.83 | 8.84 | 5575 | 82.2% | 17.6 | 0.127 | +0.008 | 0.157 | no: efecto 0.231 EUR/día <= mínimo 0.500 |
-| EXP-0006 | E5 | 7.85 | 8.86 | 5592 | 82.4% | 17.6 | 0.127 | +0.008 | 0.132 | no: efecto 0.256 EUR/día <= mínimo 0.500 |
-| EXP-0007 | E6 | 7.83 | 8.79 | 5560 | 82.0% | 17.6 | 0.127 | +0.008 | 0.157 | no: efecto 0.209 EUR/día <= mínimo 0.500 |
+| ID | Nombre | Ahorro Dev-A EUR/día | Ahorro Dev-B EUR/día | Ahorro total EUR | Fracción vs E | MAE precio D+1 EUR/MWh | nMAE FV | Sesgo FV | nMAE consumo | Regla | Promoción |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|
+| EXP-0001 | E0 | 5.92 | 6.83 | 4271 | 63.0% | 19.5 | 0.254 | +0.007 | 0.183 | v1 | sí (inicial) |
+| EXP-0002 | E1 | 7.52 | 8.68 | 5422 | 79.9% | 19.5 | 0.120 | -0.005 | 0.183 | v1 | sí |
+| EXP-0003 | E2 | 7.61 | 8.72 | 5466 | 80.6% | 19.5 | 0.120 | -0.005 | 0.157 | v1 | no: efecto 0.066 EUR/día <= mínimo 0.500 |
+| EXP-0004 | E3 | 7.87 | 8.88 | 5604 | 82.6% | 17.6 | 0.120 | -0.005 | 0.157 | v1 | no: efecto 0.274 EUR/día <= mínimo 0.500 |
+| EXP-0005 | E4 | 7.83 | 8.84 | 5575 | 82.2% | 17.6 | 0.127 | +0.008 | 0.157 | v1 | no: efecto 0.231 EUR/día <= mínimo 0.500 |
+| EXP-0006 | E5 | 7.85 | 8.86 | 5592 | 82.4% | 17.6 | 0.127 | +0.008 | 0.132 | v1 | no: efecto 0.256 EUR/día <= mínimo 0.500 |
+| EXP-0007 | E6 | 7.83 | 8.79 | 5560 | 82.0% | 17.6 | 0.127 | +0.008 | 0.157 | v1 | no: efecto 0.209 EUR/día <= mínimo 0.500 |
+| EXP-0008 | E7 | 7.88 | 8.92 | 5621 | 82.9% | 17.6 | 0.120 | -0.005 | 0.132 | v2 | sí |
+| EXP-0009 | E8 | 7.93 | 9.01 | 5668 | 83.6% | 16.9 | 0.120 | -0.005 | 0.132 | v2 | no: efecto 0.071 EUR/día <= mínimo 0.085 |
 
-SPA de Hansen (descriptivo, no es puerta) en la última promoción: p < 1/2000 (0/2000 excedencias), con 6 candidatos frente al campeón.
+SPA de Hansen (descriptivo, no es puerta) en la última promoción: p = 30/2000 = 0.0150, con 8 candidatos frente al campeón.
+
+**Cambios de la regla de promoción** (cada candidato se evalúa con la versión vigente cuando se registró; los veredictos anteriores no cambian):
+
+- 2026-12-14T18:19:41Z: regla v1 -> **v2** (efecto mínimo: max(1% del ahorro del campeón, 0.0 EUR/día)), aprobada por Marco (opción 'Bajarlo al 1 % registrado', 15/12/2026, vía P.A.D.Y.); desde EXP-0008. Motivo: El diagnóstico de oráculos parciales (oraculos-E1) mostró que una sola mejora de previsión libera como mucho ~0,7 EUR/día (precio D+1 perfecto +0,68; FV +0,41; consumo +0,23), así que el suelo de 0,5 EUR/día era casi inalcanzable. Efecto mínimo = 1 % del ahorro del campeón frente a C*, sin suelo; el resto de la regla (bootstrap 7/14, Dev-A y Dev-B, guarda FV) no cambia.
 
 ## Verificaciones (re-ejecución con el código actual; no cuentan en N)
 

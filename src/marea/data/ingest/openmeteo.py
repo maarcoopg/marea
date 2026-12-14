@@ -66,7 +66,16 @@ PUNTOS_EXTRA = (
     Punto("badajoz", 38.88, -6.97, "sol"),
     Punto("madrid", 40.42, -3.70, "demanda/temperatura"),
 )
-PUNTOS = {p.nombre: p for p in (NAVE, *PUNTOS_EXTRA)}
+# Puntos de viento (umbral-v2, 15/12/2026): las grandes zonas eólicas peninsulares que no
+# cubre Zaragoza (Galicia, Castilla y León, Castilla-La Mancha, Estrecho). Elegidos por la
+# potencia eólica instalada por comunidad, no mirando precios ni EUR de Desarrollo.
+PUNTOS_VIENTO = (
+    Punto("lugo", 43.01, -7.56, "viento de Galicia"),
+    Punto("burgos", 42.34, -3.70, "viento de Castilla y León"),
+    Punto("albacete", 38.99, -1.86, "viento de Castilla-La Mancha"),
+    Punto("tarifa", 36.01, -5.60, "viento del Estrecho"),
+)
+PUNTOS = {p.nombre: p for p in (NAVE, *PUNTOS_EXTRA, *PUNTOS_VIENTO)}
 
 VARIABLES = (
     "shortwave_radiation",  # GHI, W/m², media de la hora anterior

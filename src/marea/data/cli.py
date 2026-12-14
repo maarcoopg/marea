@@ -59,6 +59,10 @@ def fetch_meteo(
     solo: Annotated[
         str, typer.Option(help="real, prev, hf o todo (separados por comas).")
     ] = "todo",
+    puntos: Annotated[
+        str | None,
+        typer.Option(help="Solo Previous Runs (ECMWF) de estos puntos (separados por comas)."),
+    ] = None,
 ) -> None:
     """Open-Meteo: ERA5 (verdad), Previous Runs (previsión con emisión) e Historical Forecast."""
     from marea.data.ingest import openmeteo as om
@@ -75,7 +79,10 @@ def fetch_meteo(
     if "prev" in partes:
         start = max(_d(desde, INICIO_PREVIOUS_RUNS), INICIO_PREVIOUS_RUNS)
         trabajos = [(nave, om.MODELO_PRINCIPAL), (nave, om.MODELO_SECUNDARIO)]
-        trabajos += [(p, om.MODELO_PRINCIPAL) for p in om.PUNTOS_EXTRA]
+        trabajos += [(p, om.MODELO_PRINCIPAL) for p in (*om.PUNTOS_EXTRA, *om.PUNTOS_VIENTO)]
+        if puntos:
+            elegidos = set(puntos.split(","))
+            trabajos = [(p, m) for p, m in trabajos if p.nombre in elegidos]
         for punto, modelo in trabajos:
             df = om.fetch_previous_runs(punto, modelo, start, end)
             name = om.serie_prev(modelo, punto.nombre)

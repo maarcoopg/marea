@@ -1,0 +1,24 @@
+# E8: E7 + precio D+1 con meteo prevista de cuatro puntos eólicos más (Lugo, Burgos,
+# Albacete, Tarifa; ECMWF IFS 0,25, emisión disponible en tau): viento a 100 m, radiación y
+# temperatura. Motivo: el mayor hueco del diagnóstico es el precio D+1 (+0,68 EUR/día con
+# precio perfecto) y el viento peninsular es su principal motor; E3 solo veía el viento del
+# valle del Ebro. Puntos elegidos por potencia eólica instalada, no mirando EUR.
+# Mismos hiperparámetros congelados de Pulso, 365 días, mensual. Regla v2.
+nombre: E8-precio-viento
+cliente: mixto
+reentrenamiento: {cadencia: mensual}
+previsores:
+  precio:
+    tipo: lgbm
+    ventana_dias: 365
+    objetivo: regression_l1
+    puntos: [zaragoza, madrid, sevilla, badajoz, lugo, burgos, albacete, tarifa]
+  fv:
+    tipo: meteo_pvlib
+    serie: meteo_prev__ecmwf_ifs025__zaragoza
+    respaldo: meteo_prev__icon_eu__zaragoza
+  t_ext:
+    tipo: meteo
+    serie: meteo_prev__ecmwf_ifs025__zaragoza
+    respaldo: meteo_prev__icon_eu__zaragoza
+  consumo: {tipo: lgbm, ventana_dias: 365}
