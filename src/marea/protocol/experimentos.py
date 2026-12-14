@@ -43,6 +43,7 @@ from marea.forecast.combinado import PrevisorExperimento
 from marea.lines.lineas import correr, correr_optimizador
 from marea.lines.metricas import comparador
 from marea.lines.previsores import PrevisorCompuesto, PrevisorPerfecto
+from marea.optim.milp import ValorTerminal
 from marea.protocol import gitutil, huella, provenance
 from marea.protocol.registry import Registry
 from marea.protocol.stats import ParametrosPromocion, regla_promocion, spa_hansen
@@ -337,7 +338,9 @@ def _ejecutar(
         plan_prev = PrevisorCompuesto(f"{nombre}+{'+'.join(oraculo)}", previsor, perfecto, oraculo)
     grab = Grabadora(plan_prev)
     t1 = time.perf_counter()
-    res = correr_optimizador("D", banco, fuente, grab, desde, hasta)
+    vt = cfg.get("valor_terminal")
+    valor_terminal = ValorTerminal(**vt) if vt else None
+    res = correr_optimizador("D", banco, fuente, grab, desde, hasta, valor_terminal=valor_terminal)
     t_d = time.perf_counter() - t1
     dias = fijas.merge(
         res.dias.set_index("dia")["coste"].rename("D").reset_index(), on="dia", how="inner"

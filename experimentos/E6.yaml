@@ -1,0 +1,25 @@
+# E6: E4 + valor terminal de la batería con el cuantil 75 % del precio de compra previsto del
+# último día de la ventana (D+1, con el precio D+1 de LightGBM), en vez de la media.
+# Motivo: la energía que queda al final desplaza compras en las horas caras del día siguiente,
+# no en una hora media; la media infravalora guardar energía y empuja a vaciar la batería al
+# final de D+1. Fijado a priori: q = 0,75 (cuartil superior), factor 1; no se ajusta.
+nombre: E6-terminal-cuantil
+cliente: mixto
+reentrenamiento: {cadencia: mensual}
+previsores:
+  precio:
+    tipo: lgbm
+    ventana_dias: 365
+    objetivo: regression_l1
+    puntos: [zaragoza, madrid, sevilla, badajoz]
+  fv:
+    tipo: meteo_pvlib_lgbm
+    serie: meteo_prev__ecmwf_ifs025__zaragoza
+    respaldo: meteo_prev__icon_eu__zaragoza
+    ventana_dias: 365
+  t_ext:
+    tipo: meteo
+    serie: meteo_prev__ecmwf_ifs025__zaragoza
+    respaldo: meteo_prev__icon_eu__zaragoza
+  consumo: {tipo: estacional}
+valor_terminal: {modo: cuantil, q: 0.75}
