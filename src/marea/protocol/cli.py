@@ -119,6 +119,59 @@ def exp_new(
     typer.echo("Confirma la entrada en git antes de ejecutar el experimento.")
 
 
+@exp_app.command("run")
+def exp_run(
+    ctx: typer.Context,
+    exp_id: Annotated[str, typer.Argument(help="ID del experimento (EXP-0001...).")],
+    config: Annotated[Path, typer.Option(help="YAML con los previsores (confirmado en git).")],
+) -> None:
+    """Corre D con los previsores de la configuración en todo Desarrollo (walk-forward)."""
+    from marea.protocol.experimentos import correr_experimento
+
+    try:
+        out = correr_experimento(
+            exp_id,
+            config.resolve(),
+            registry=ctx.obj.registry,
+            zones_path=ctx.obj.zonas,
+            informes=ctx.obj.raiz / "reports",
+        )
+    except ProtocolError as exc:
+        raise _fail(exc) from exc
+    r = out["resumen"]
+    for per in ("dev_a", "dev_b", "total"):
+        m = r["nivel2"][per]
+        typer.echo(
+            f"{per}: ahorro D vs {m['comparador']} = {m['ahorro_D_eur']} EUR "
+            f"({m['ahorro_D_eur_dia']} EUR/día), fracción vs E = {m['fraccion_D_sobre_E']}"
+        )
+    typer.echo(f"Nivel 1: {r['nivel1']}")
+    typer.echo(f"Tiempos: {r['segundos']}. Informe: {r.get('informe')}")
+
+
+@exp_app.command("promote")
+def exp_promote(
+    ctx: typer.Context,
+    exp_id: Annotated[str, typer.Argument(help="ID del experimento candidato.")],
+) -> None:
+    """Aplica la regla de promoción frente al campeón vigente y la registra."""
+    from marea.protocol.experimentos import promover
+
+    try:
+        d = promover(exp_id, registry=ctx.obj.registry, raiz=ctx.obj.raiz)
+    except ProtocolError as exc:
+        raise _fail(exc) from exc
+    typer.echo(f"{exp_id}: {'PROMOVIDO' if d['aceptada'] else 'rechazado'}")
+    for m in d["motivos"]:
+        typer.echo(f"  - {m}")
+    if "limite_inferior" in d:
+        typer.echo(
+            f"  mejora media {d['media_eur_dia']:.3f} EUR/día (A {d['media_dev_a']:.3f}, "
+            f"B {d['media_dev_b']:.3f}); IC95 inf {d['limite_inferior']}; "
+            f"umbral {d['umbral_eur_dia']:.3f}; SPA p={d['spa_descriptivo']['p_valor']:.3f}"
+        )
+
+
 # --- registry ---------------------------------------------------------------------
 
 

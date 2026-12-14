@@ -116,7 +116,7 @@ def _variables_consumo(idx: pd.DatetimeIndex, estacional, temp) -> pd.DataFrame:
         {
             "cuarto": cuarto_del_dia(idx),
             "tipo": [TIPO_COD[t] for t in tipos],
-            "dow": np.asarray(local.dayofweek),
+            "dow": np.asarray(local.day_of_week),
             "mes": np.asarray(local.month),
             "estacional": estacional,
             "temp": temp,

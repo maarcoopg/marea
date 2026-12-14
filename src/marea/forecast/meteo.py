@@ -150,7 +150,7 @@ class TempMeteo:
 
 def _variables_fv(meteo: pd.DataFrame, fv: pd.Series, horizonte) -> pd.DataFrame:
     local = pd.DatetimeIndex(meteo.index).tz_convert(TZ_LOCAL)
-    doy = np.asarray(local.dayofyear)
+    doy = np.asarray(local.day_of_year)
     return pd.DataFrame(
         {
             "fv_pvlib": fv.to_numpy(),

@@ -117,10 +117,10 @@ class TablaPrecio:
 
 def _calendario(t: pd.DatetimeIndex) -> dict:
     local = t.tz_convert(TZ_LOCAL)
-    doy = np.asarray(local.dayofyear)
+    doy = np.asarray(local.day_of_year)
     return {
         "hora": np.asarray(local.hour),
-        "dow": np.asarray(local.dayofweek),
+        "dow": np.asarray(local.day_of_week),
         "tipo": np.array([TIPO_COD[x] for x in tipo_dia(dia_local(t))]),
         "mes": np.asarray(local.month),
         "doy_sin": np.sin(2 * np.pi * doy / 365.25),

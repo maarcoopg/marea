@@ -1,0 +1,152 @@
+"""Regla de promoción de campeón en Desarrollo (PROTOCOLO §0.2 y §6). Exploratoria.
+
+Entrada: diferencia diaria emparejada ``d_t = coste(campeón)_t - coste(candidato)_t`` en EUR
+(positiva = el candidato ahorra). El candidato se promueve solo si se cumple TODO:
+
+1. Bootstrap por bloques circulares de 7 y de 14 días (remuestreo conjunto: los mismos
+   índices para todas las series que se remuestrean juntas): el límite inferior del
+   intervalo al 95 % de la media de ``d`` es > 0 con AMBOS tamaños de bloque.
+2. Media de ``d`` > 0 en Dev-A y en Dev-B por separado.
+3. Efecto mínimo: media de ``d`` > max(1 % del ahorro medio diario del campeón frente a C*,
+   0,5 EUR/día) (parametrizable).
+4. Guarda de calibración FV: |sesgo FV del candidato| <= |sesgo del campeón| + margen.
+
+SPA de Hansen (2005) sobre la familia de candidatos frente al campeón: se calcula y se
+publica como DESCRIPTIVO (no es puerta). N siempre visible en el registro.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+
+import numpy as np
+
+
+@dataclass(frozen=True)
+class ParametrosPromocion:
+    bloques: tuple[int, ...] = (7, 14)
+    remuestreos: int = 2000
+    alfa: float = 0.05
+    efecto_relativo: float = 0.01
+    efecto_absoluto_eur_dia: float = 0.5
+    margen_sesgo_fv: float = 0.02
+    semilla: int = 20261214
+
+    def como_dict(self) -> dict:
+        return {**asdict(self), "bloques": list(self.bloques)}
+
+
+def indices_bloques(n: int, bloque: int, rng: np.random.Generator) -> np.ndarray:
+    """Índices de un remuestreo por bloques circulares (longitud ``n``)."""
+    k = -(-n // bloque)
+    inicios = rng.integers(0, n, size=k)
+    return ((inicios[:, None] + np.arange(bloque)[None, :]) % n).ravel()[:n]
+
+
+def bootstrap_medias(x: np.ndarray, bloque: int, remuestreos: int, semilla: int) -> np.ndarray:
+    """Medias remuestreadas (B, k) de las columnas de ``x`` (n, k) con índices comunes."""
+    x = np.asarray(x, dtype=float)
+    if x.ndim == 1:
+        x = x[:, None]
+    rng = np.random.default_rng(semilla)
+    out = np.empty((remuestreos, x.shape[1]))
+    for b in range(remuestreos):
+        out[b] = x[indices_bloques(len(x), bloque, rng)].mean(axis=0)
+    return out
+
+
+def limite_inferior(d: np.ndarray, bloque: int, p: ParametrosPromocion) -> float:
+    medias = bootstrap_medias(d, bloque, p.remuestreos, p.semilla + bloque)[:, 0]
+    return float(np.quantile(medias, p.alfa / 2))
+
+
+def regla_promocion(
+    d: np.ndarray,
+    en_a: np.ndarray,
+    en_b: np.ndarray,
+    *,
+    ahorro_campeon_dia: float,
+    sesgo_fv_candidato: float | None,
+    sesgo_fv_campeon: float | None,
+    p: ParametrosPromocion | None = None,
+) -> dict:
+    """Aplica la regla. ``en_a``/``en_b``: máscaras booleanas de Dev-A y Dev-B."""
+    p = p or ParametrosPromocion()
+    d = np.asarray(d, dtype=float)
+    en_a, en_b = np.asarray(en_a, bool), np.asarray(en_b, bool)
+    if len(d) == 0 or not np.isfinite(d).all():
+        raise ValueError("Diferencias diarias vacías o con NaN")
+    motivos = []
+    li = {b: limite_inferior(d, b, p) for b in p.bloques}
+    for b, v in li.items():
+        if not v > 0:
+            motivos.append(f"IC95 bloque {b} d: límite inferior {v:.3f} <= 0")
+    media_a = float(d[en_a].mean()) if en_a.any() else float("nan")
+    media_b = float(d[en_b].mean()) if en_b.any() else float("nan")
+    if not media_a > 0:
+        motivos.append(f"mejora media en Dev-A {media_a:.3f} <= 0")
+    if not media_b > 0:
+        motivos.append(f"mejora media en Dev-B {media_b:.3f} <= 0")
+    umbral = max(p.efecto_relativo * ahorro_campeon_dia, p.efecto_absoluto_eur_dia)
+    media = float(d.mean())
+    if not media > umbral:
+        motivos.append(f"efecto {media:.3f} EUR/día <= mínimo {umbral:.3f}")
+    if sesgo_fv_candidato is not None and sesgo_fv_campeon is not None:
+        tope = abs(sesgo_fv_campeon) + p.margen_sesgo_fv
+        if abs(sesgo_fv_candidato) > tope:
+            motivos.append(f"sesgo FV {sesgo_fv_candidato:+.3f} peor que {tope:.3f} permitido")
+    return {
+        "aceptada": not motivos,
+        "motivos": motivos,
+        "media_eur_dia": media,
+        "media_dev_a": media_a,
+        "media_dev_b": media_b,
+        "limite_inferior": {str(b): v for b, v in li.items()},
+        "umbral_eur_dia": umbral,
+        "dias": len(d),
+        "parametros": p.como_dict(),
+    }
+
+
+def indices_estacionario(n: int, media_bloque: float, rng: np.random.Generator) -> np.ndarray:
+    """Bootstrap estacionario de Politis-Romano (bloques de longitud geométrica)."""
+    idx = np.empty(n, dtype=int)
+    idx[0] = rng.integers(n)
+    nuevo = rng.random(n) < 1.0 / media_bloque
+    saltos = rng.integers(0, n, size=n)
+    for t in range(1, n):
+        idx[t] = saltos[t] if nuevo[t] else (idx[t - 1] + 1) % n
+    return idx
+
+
+def spa_hansen(
+    dif: np.ndarray, *, media_bloque: float = 7.0, remuestreos: int = 2000, semilla: int = 0
+) -> dict:
+    """Test SPA (Hansen 2005, versión consistente) de H0: ningún candidato mejora al campeón.
+
+    ``dif`` (n, k): ``coste(campeón) - coste(candidato k)`` por día (positivo = mejor).
+    Devuelve el estadístico y el p-valor (pequeño = algún candidato es superior).
+    """
+    x = np.asarray(dif, dtype=float)
+    if x.ndim == 1:
+        x = x[:, None]
+    n, k = x.shape
+    rng = np.random.default_rng(semilla)
+    media = x.mean(axis=0)
+    boot = np.empty((remuestreos, k))
+    for b in range(remuestreos):
+        boot[b] = x[indices_estacionario(n, media_bloque, rng)].mean(axis=0)
+    omega = np.sqrt(n) * boot.std(axis=0, ddof=0)
+    omega = np.where(omega > 0, omega, np.inf)
+    t_obs = max(float(np.max(np.sqrt(n) * media / omega)), 0.0)
+    umbral = -np.sqrt(2 * np.log(np.log(n))) if n > 15 else -np.inf
+    g = np.where(np.sqrt(n) * media / omega >= umbral, media, 0.0)
+    z = np.sqrt(n) * (boot - g) / omega  # centrado: media 0 salvo los muy negativos
+    t_boot = np.maximum(z.max(axis=1), 0.0)
+    return {
+        "estadistico": t_obs,
+        "p_valor": float(np.mean(t_boot >= t_obs)),
+        "candidatos": k,
+        "dias": n,
+        "media_bloque": media_bloque,
+    }

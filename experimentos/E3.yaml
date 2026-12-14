@@ -1,0 +1,25 @@
+# E3: E2 + precio de D+1 con LightGBM directo (horario), reentrenado cada mes.
+# Variables: lags publicados en tau (D, D-1, D-6 respecto a D+1; medias del último día y de
+# 7 días), calendario español, meteo prevista (viento 100 m, radiación, temperatura) de
+# Zaragoza, Madrid, Sevilla y Badajoz.
+# Fijado a priori, sin mirar Desarrollo: hiperparámetros congelados de Pulso (01/12/2026),
+# objetivo L1 como en Pulso; ventana de 365 días (motivo: un año completo de estacionalidad
+# sin arrastrar el régimen de la crisis de 2022).
+nombre: E3-precio-lgbm
+cliente: mixto
+reentrenamiento: {cadencia: mensual}
+previsores:
+  precio:
+    tipo: lgbm
+    ventana_dias: 365
+    objetivo: regression_l1
+    puntos: [zaragoza, madrid, sevilla, badajoz]
+  fv:
+    tipo: meteo_pvlib
+    serie: meteo_prev__ecmwf_ifs025__zaragoza
+    respaldo: meteo_prev__icon_eu__zaragoza
+  t_ext:
+    tipo: meteo
+    serie: meteo_prev__ecmwf_ifs025__zaragoza
+    respaldo: meteo_prev__icon_eu__zaragoza
+  consumo: {tipo: estacional}

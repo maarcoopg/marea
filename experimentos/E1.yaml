@@ -1,0 +1,16 @@
+# E1: FV y temperatura exterior desde la meteo PREVISTA (ECMWF IFS 0,25°, respaldo ICON-EU)
+# con la cadena pvlib del banco. Resto, como E0.
+nombre: E1-fv-meteo
+cliente: mixto
+reentrenamiento: {cadencia: mensual}
+previsores:
+  precio: {tipo: persistencia}
+  fv:
+    tipo: meteo_pvlib
+    serie: meteo_prev__ecmwf_ifs025__zaragoza
+    respaldo: meteo_prev__icon_eu__zaragoza
+  t_ext:
+    tipo: meteo
+    serie: meteo_prev__ecmwf_ifs025__zaragoza
+    respaldo: meteo_prev__icon_eu__zaragoza
+  consumo: {tipo: persistencia}
