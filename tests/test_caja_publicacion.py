@@ -24,7 +24,7 @@ from marea.errors import ProtocolError
 from marea.protocol import caja, caja_runner, gitutil, vault
 from marea.protocol.registry import canonical
 from marea.timeutils import to_utc
-from tests.conftest import commit_all
+from tests.conftest import commit_all, git
 from tests.test_caja import CFG, _almacen, _dias
 from tests.test_vault_open import FRASE, _request
 from tests.test_vault_open import ctx as ctx
@@ -210,7 +210,13 @@ def almacen(tmp_path, monkeypatch):
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / "requirements.lock").write_text("pandas==2\n", encoding="utf-8")
-    cand = SimpleNamespace(arbol="arbol", commit="c", config="E7.yaml")
+    cand = SimpleNamespace(
+        arbol="arbol",
+        commit="c",
+        config="E7.yaml",
+        config_sha256="cfg",
+        versiones_entrada_sha256="ent",
+    )
     monkeypatch.setattr(caja, "candidato", lambda r, e: cand)
     monkeypatch.setattr(gitutil, "file_bytes_at", lambda *a: yaml.safe_dump(CFG).encode())
     monkeypatch.setenv(caja.SECRETO, "secreto-de-prueba")
@@ -224,6 +230,11 @@ def _huellas(a, sal="sal"):
 def test_huellas_fijas_y_sensibles(almacen, monkeypatch):
     h = _huellas(almacen)
     assert h == _huellas(almacen)
+    assert h["config"] == {
+        "ruta": "E7.yaml",
+        "sha256": "cfg",
+        "versiones_entrada_sha256": "ent",
+    }
     assert h["entradas"]["archivos"] == 12
     assert "secreto-de-prueba" not in json.dumps(h)
     assert _huellas(almacen, sal="otra")["semilla"] != h["semilla"]
@@ -298,3 +309,60 @@ def test_runner_devuelve_por_la_salida_estandar(tmp_path):
     out = json.loads(proc.stdout.strip().splitlines()[-1])
     assert out["config"] and out["parches"] == []
     assert list(tmp_path.iterdir()) == []
+
+
+def test_huellas_cambian_si_cambia_la_config(almacen, monkeypatch):
+    h = _huellas(almacen)
+    otro = SimpleNamespace(
+        arbol="arbol",
+        commit="c",
+        config="E7.yaml",
+        config_sha256="otra",
+        versiones_entrada_sha256="ent",
+    )
+    monkeypatch.setattr(caja, "candidato", lambda r, e: otro)
+    assert _huellas(almacen)["config"] != h["config"]
+
+
+def test_config_del_arbol_de_la_etiqueta_y_versiones_de_head(ctx):
+    repo = ctx.repo
+    (repo / "experimentos").mkdir(exist_ok=True)
+    cfg = repo / "experimentos" / "X.yaml"
+    cfg.write_text("nombre: X\n", encoding="utf-8")
+    commit_all(repo, "config")
+    git(repo, "tag", "cand-x")
+    versiones = repo / "vivo" / "versiones.yaml"
+    versiones.parent.mkdir(exist_ok=True)
+    versiones.write_text(
+        "versiones:\n  - {nombre: X, etiqueta: cand-x, config: experimentos/X.yaml}\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ProtocolError, match="en HEAD"):  # sin commitear no cuenta
+        caja.candidato(repo, "cand-x")
+    commit_all(repo, "versiones")
+    cfg.write_text("nombre: X-cambiada\n", encoding="utf-8")  # árbol de trabajo: no cuenta
+    c = caja.candidato(repo, "cand-x")
+    assert c.config == "experimentos/X.yaml"
+    assert c.config_sha256 == hashlib.sha256(b"nombre: X\n").hexdigest()
+    assert c.versiones_entrada_sha256
+
+
+def test_entradas_cambiadas_durante_la_evaluacion(abierta, monkeypatch):
+    original = vault.EVALUADORES["caja_v1"]
+    fijadas = abierta.estado["huellas"]
+
+    def cambia(c):
+        out = original(c)
+        abierta.estado["huellas"] = {**fijadas, "entradas": {"sha256": "ingesta"}}
+        return out
+
+    monkeypatch.setitem(vault.EVALUADORES, "caja_v1", cambia)
+    with pytest.raises(ProtocolError, match="cambiaron durante") as e:
+        vault.execute_opening(abierta.ctx, frase=FRASE, sin_ancla=True)
+    assert "dias" not in str(e.value)
+    ultima = abierta.ctx.registry.vault_log.entries()[-1]
+    assert ultima["tipo"] == "apertura_fallida"
+    assert ultima["datos"]["error_tipo"] == "entradas_cambiadas"
+    assert abierta.ctx.registry.vault_openings() == 0
+    assert vault.pending_request(abierta.ctx.registry) is not None
+    assert not (abierta.informes / "caja").exists()

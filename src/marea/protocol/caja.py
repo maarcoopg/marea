@@ -117,27 +117,34 @@ class Candidato:
     commit: str
     arbol: str
     config: str  # ruta relativa al repositorio
-    config_sha256: str
+    config_sha256: str  # bytes de la config EN EL ÁRBOL DE LA ETIQUETA
+    versiones_entrada_sha256: str = ""  # entrada de la etiqueta en vivo/versiones.yaml
 
 
 def candidato(repo: Path, etiqueta: str) -> Candidato:
-    """Etiqueta congelada + su configuración (``vivo/versiones.yaml``, bytes de la etiqueta)."""
+    """Etiqueta congelada + su configuración.
+
+    La asignación etiqueta -> config se lee de ``vivo/versiones.yaml`` del COMMIT ``HEAD``
+    (nunca del árbol de trabajo): la etiqueta no puede contener su propia entrada, que se
+    añade después de congelarla. La config se lee del árbol de la etiqueta.
+    """
     commit = gitutil.tag_commit(repo, etiqueta)
     if commit is None:
         raise ProtocolError(f"No existe la etiqueta git {etiqueta!r}")
-    path = Path(repo) / VERSIONES
-    if not path.is_file():
-        raise ProtocolError(f"Falta {VERSIONES.as_posix()}")
-    versiones = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("versiones") or []
-    rutas = [v.get("config") for v in versiones if v.get("etiqueta") == etiqueta]
-    if len(rutas) != 1 or not rutas[0]:
+    texto = gitutil.file_bytes_at(repo, "HEAD", VERSIONES.as_posix())
+    if texto is None:
+        raise ProtocolError(f"Falta {VERSIONES.as_posix()} en HEAD")
+    versiones = (yaml.safe_load(texto.decode("utf-8")) or {}).get("versiones") or []
+    entradas = [v for v in versiones if v.get("etiqueta") == etiqueta]
+    if len(entradas) != 1 or not entradas[0].get("config"):
         raise ProtocolError(f"{etiqueta!r} no tiene una configuración única en {VERSIONES}")
-    raw = gitutil.file_bytes_at(repo, commit, rutas[0])
+    ruta = entradas[0]["config"]
+    raw = gitutil.file_bytes_at(repo, commit, ruta)
     if raw is None:
-        raise ProtocolError(f"La configuración {rutas[0]} no existe en la etiqueta {etiqueta!r}")
-
+        raise ProtocolError(f"La configuración {ruta} no existe en la etiqueta {etiqueta!r}")
     sha = hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest()
-    return Candidato(etiqueta, commit, gitutil.tag_tree(repo, etiqueta), rutas[0], sha)
+    entrada = hashlib.sha256(canonical(entradas[0]).encode("utf-8")).hexdigest()
+    return Candidato(etiqueta, commit, gitutil.tag_tree(repo, etiqueta), ruta, sha, entrada)
 
 
 ZONAS_REL = "src/marea/protocol/zones.yaml"
@@ -258,11 +265,16 @@ def auditar_serie(
         [pd.read_parquet(f, columns=["ts_utc", "available_at", *cols]) for f in archivos],
         ignore_index=True,
     )
+    # ts_utc nulo ANTES del filtro de rango (un NaT nunca cae dentro y pasaría inadvertido).
+    if df["ts_utc"].isna().any():
+        fallos.append(FALLO_TIEMPOS_NULOS)
+        df = df.dropna(subset=["ts_utc"])
     ts = pd.to_datetime(df["ts_utc"], utc=True)
     df = df[(ts >= inicio) & (ts < fin)]
-    if df[["ts_utc", "available_at"]].isna().any().any():
-        fallos.append(FALLO_TIEMPOS_NULOS)
-        df = df.dropna(subset=["ts_utc", "available_at"])
+    if df["available_at"].isna().any():
+        if FALLO_TIEMPOS_NULOS not in fallos:
+            fallos.append(FALLO_TIEMPOS_NULOS)
+        df = df.dropna(subset=["available_at"])
     valores = df[cols]
     if valores.isna().any().any():
         fallos.append(FALLO_NAN)
@@ -701,6 +713,11 @@ def huellas(
     lock = Path(repo) / "requirements.lock"
     return {
         "arbol_candidato": cand.arbol,
+        "config": {
+            "ruta": cand.config,
+            "sha256": cand.config_sha256,
+            "versiones_entrada_sha256": cand.versiones_entrada_sha256,
+        },
         "entradas": manifiesto_entradas(cfg, zones, root),
         "semilla": {
             "sal": sal,

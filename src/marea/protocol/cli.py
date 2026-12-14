@@ -413,6 +413,20 @@ def vault_cancelar(
     )
 
 
+@vault_app.command("interrumpido")
+def vault_interrumpido(ctx: typer.Context) -> None:
+    """Registra como fallo ``interrumpido`` un intento iniciado que no terminó (no consume)."""
+    vctx = vault.VaultContext(ctx.obj.raiz, ctx.obj.registry, ctx.obj.zonas)
+    try:
+        entry = vault.close_interrupted(vctx)
+    except ProtocolError as exc:
+        raise _fail(exc) from exc
+    if entry is None:
+        typer.echo("No hay ningún intento sin terminar.")
+    else:
+        typer.echo(f"Intento {entry['datos']['intento']} registrado como interrumpido.")
+
+
 @vault_app.command("recuperar")
 def vault_recuperar(ctx: typer.Context) -> None:
     """Regenera los archivos de la última apertura desde vault_log. NO cuenta como apertura.

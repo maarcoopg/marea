@@ -48,7 +48,7 @@ import pandas as pd
 from marea.data.loader import DataLoader, MemoryBackend, _isolated_vault_access
 from marea.errors import ProtocolError, VaultBudgetExhausted
 from marea.protocol import caja, gitutil
-from marea.protocol.registry import VAULT_BUDGET, Registry, canonical
+from marea.protocol.registry import VAULT_BUDGET, Registry, bloqueo, canonical
 from marea.protocol.zones import ZONES_PATH, Zones, load_zones, verify_lock
 from marea.timeutils import iso_utc, now_utc
 
@@ -158,16 +158,21 @@ HUELLAS: dict[str, Huellas] = {
 }
 
 
-def comprobar_huellas(ctx: VaultContext, datos: Mapping) -> None:
-    """Las huellas actuales deben ser las de la solicitud (sin mostrar cuál difiere de valor)."""
+def huellas_distintas(ctx: VaultContext, datos: Mapping) -> list[str]:
+    """Claves de ``huellas`` que ya no coinciden con las de la solicitud (solo nombres)."""
     fn = HUELLAS.get(datos["evaluador"])
     if fn is None:
-        return
+        return []
     fijadas = datos.get("huellas")
     if fijadas is None:
         raise ProtocolError("La solicitud no fijó las huellas del evaluador")
     actuales = dict(fn(ctx, datos["candidato"], fijadas["semilla"]["sal"]))
-    distintas = sorted(k for k in fijadas if canonical(fijadas[k]) != canonical(actuales.get(k)))
+    return sorted(k for k in fijadas if canonical(fijadas[k]) != canonical(actuales.get(k)))
+
+
+def comprobar_huellas(ctx: VaultContext, datos: Mapping) -> None:
+    """Las huellas actuales deben ser las de la solicitud (sin mostrar cuál difiere de valor)."""
+    distintas = huellas_distintas(ctx, datos)
     if distintas:
         raise ProtocolError("Las entradas han cambiado desde la solicitud: " + ", ".join(distintas))
 
@@ -223,6 +228,52 @@ def pending_request(registry: Registry) -> dict | None:
     return pending
 
 
+def operacion_caja(registry: Registry):
+    """Cerrojo de la caja durante TODA una operación (solicitar, ejecutar, cancelar,
+    recuperar, cerrar un intento interrumpido): mientras una evaluación corre, ninguna otra
+    operación puede empezar. El estado se revalida siempre dentro del cerrojo."""
+    return bloqueo(registry.root / "caja_operacion")
+
+
+def intento_huerfano(registry: Registry, solicitud: str) -> dict | None:
+    """Último ``apertura_iniciada`` de la solicitud sin ``apertura_fallida`` ni resultado.
+
+    Con el cerrojo de operación tomado, ninguna evaluación está en marcha: un intento así
+    quedó interrumpido (proceso matado, corte de luz...)."""
+    iniciado, cerrados = None, set()
+    for e in registry.vault_log.entries():
+        d = e["datos"]
+        if e["tipo"] == "apertura_iniciada" and d.get("solicitud") == solicitud:
+            iniciado = e
+        elif e["tipo"] == "apertura_fallida" and d.get("solicitud") == solicitud:
+            cerrados.add(d.get("intento"))
+        elif e["tipo"] == "apertura_resultado" and d.get("solicitud") == solicitud:
+            return None
+    if iniciado is None or iniciado["datos"]["intento"] in cerrados:
+        return None
+    return iniciado
+
+
+def _cerrar_interrumpido(ctx: VaultContext, *, now: pd.Timestamp | None = None) -> dict | None:
+    reg = ctx.registry
+    request = pending_request(reg)
+    if request is None:
+        return None
+    huerfano = intento_huerfano(reg, request["hash"])
+    if huerfano is None:
+        return None
+    return reg.vault_log.append(
+        "apertura_fallida",
+        {
+            "solicitud": request["hash"],
+            "intento": huerfano["datos"]["intento"],
+            "error_tipo": "interrumpido",
+            "ubicacion": "desconocida",
+        },
+        now=now,
+    )
+
+
 def intentos(registry: Registry, solicitud: str) -> int:
     return sum(
         e["tipo"] == "apertura_iniciada" and e["datos"].get("solicitud") == solicitud
@@ -230,7 +281,7 @@ def intentos(registry: Registry, solicitud: str) -> int:
     )
 
 
-def cancel_request(ctx: VaultContext, *, motivo: str, now: pd.Timestamp | None = None) -> dict:
+def _cancel_request(ctx: VaultContext, *, motivo: str, now: pd.Timestamp | None = None) -> dict:
     """Cancela la solicitud pendiente (sin ``apertura_resultado``) y libera la reserva.
 
     No consume la apertura: ningún intento fallido expone cifras de la caja (solo tipo y
@@ -244,6 +295,11 @@ def cancel_request(ctx: VaultContext, *, motivo: str, now: pd.Timestamp | None =
         request = pending_request(reg)
         if request is None:
             raise ProtocolError("No hay ninguna solicitud pendiente que cancelar")
+        if intento_huerfano(reg, request["hash"]) is not None:
+            raise ProtocolError(
+                "El último intento está iniciado y sin terminar: registra antes su fallo con "
+                "`marea vault interrumpido` (o `marea vault open`)"
+            )
         entries = reg.vault_log.entries()
         iniciadas = {
             e["hash"]: e["datos"]["intento"]
@@ -280,7 +336,7 @@ def cancel_request(ctx: VaultContext, *, motivo: str, now: pd.Timestamp | None =
     return entry
 
 
-def request_opening(
+def _request_opening(
     ctx: VaultContext,
     *,
     candidato: str,
@@ -344,7 +400,7 @@ def request_opening(
     return entry
 
 
-def execute_opening(
+def _execute_opening(
     ctx: VaultContext,
     *,
     frase: str,
@@ -371,6 +427,10 @@ def execute_opening(
         anchor = gitutil.last_commit_touching(ctx.repo, ctx.vault_log_relpath)
         if anchor is None or not gitutil.on_remote(ctx.repo, anchor):
             raise ProtocolError("Falta el ancla externa: haz push del commit de la solicitud")
+
+    # Un intento anterior matado a mitad queda cerrado como ``interrumpido`` (no hay otra
+    # evaluación en marcha: tenemos el cerrojo de la caja).
+    _cerrar_interrumpido(ctx, now=now)
 
     # El candidato no puede haber cambiado desde la solicitud.
     candidato = datos["candidato"]
@@ -428,6 +488,24 @@ def execute_opening(
             f"La evaluación falló ({tipo} en {donde}); no hay informe. La solicitud sigue "
             "pendiente y puede reintentarse."
         ) from None
+    # Las entradas no pueden haber cambiado DURANTE la evaluación (p. ej. una ingesta).
+    distintas = huellas_distintas(ctx, datos)
+    if distintas:
+        reg.vault_log.append(
+            "apertura_fallida",
+            {
+                "solicitud": request["hash"],
+                "intento": intento,
+                "error_tipo": "entradas_cambiadas",
+                "ubicacion": "huellas:" + ",".join(distintas),
+            },
+            now=now,
+        )
+        reg.write_leaderboard()
+        raise ProtocolError(
+            "Las entradas cambiaron durante la evaluación (" + ", ".join(distintas) + "); no "
+            "se registra ningún resultado. La solicitud sigue pendiente."
+        )
     result = reg.vault_log.append(
         "apertura_resultado",
         {
@@ -470,7 +548,7 @@ def ultimo_resultado(registry: Registry) -> tuple[dict, dict] | None:
     return None
 
 
-def recover_opening(
+def _recover_opening(
     ctx: VaultContext,
     *,
     frase: str | None = None,
@@ -533,3 +611,37 @@ def recover_opening(
     if not coincide:
         raise ProtocolError("La re-ejecución NO reproduce el sha256 registrado: no se publica nada")
     return entry
+
+
+# --- Operaciones públicas: todas con el cerrojo de la caja ------------------------------------
+
+
+def request_opening(ctx: VaultContext, **kw) -> dict:
+    """Paso 1 (ver ``_request_opening``), con el cerrojo de la caja."""
+    with operacion_caja(ctx.registry):
+        return _request_opening(ctx, **kw)
+
+
+def execute_opening(ctx: VaultContext, **kw) -> dict:
+    """Paso 2 (ver ``_execute_opening``), con el cerrojo de la caja toda la evaluación."""
+    with operacion_caja(ctx.registry):
+        return _execute_opening(ctx, **kw)
+
+
+def cancel_request(ctx: VaultContext, **kw) -> dict:
+    """Cancela la solicitud pendiente (ver ``_cancel_request``), con el cerrojo de la caja."""
+    with operacion_caja(ctx.registry):
+        return _cancel_request(ctx, **kw)
+
+
+def recover_opening(ctx: VaultContext, **kw) -> dict:
+    """Regenera los archivos (ver ``_recover_opening``), con el cerrojo de la caja."""
+    with operacion_caja(ctx.registry):
+        return _recover_opening(ctx, **kw)
+
+
+def close_interrupted(ctx: VaultContext, *, now: pd.Timestamp | None = None) -> dict | None:
+    """Registra como ``interrumpido`` el intento sin terminar de la solicitud pendiente."""
+    with operacion_caja(ctx.registry):
+        ctx.registry.require_valid()
+        return _cerrar_interrumpido(ctx, now=now)
