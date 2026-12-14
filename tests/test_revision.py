@@ -134,3 +134,36 @@ def test_1_primer_plan_no_usa_el_estado_real_de_la_flota(monkeypatch):
     assert reales and any(abs(e - media) > 1e-6 for e in reales.values())
     assert sorted(est0.ve) == sorted(reales)
     assert all(ev.restante_kwh == pytest.approx(media) for ev in est0.ve.values())
+
+
+def _plan_y_ejecucion(banco, ent, e0):
+    from marea.lines.controladores import ControladorPlan
+    from marea.optim.milp import planificar
+
+    plan = planificar(banco, ent, [], Estado(e0, None, {}))
+    r = Simulador(banco).ejecutar(ent, [], Estado(e0, None, {}), ControladorPlan(plan.consignas))
+    _, dias = liquidar(r.registros, r.estado, banco)
+    real = float((dias.energia + dias.peajes - dias.exc_bruto + dias.desgaste).sum())
+    return plan, r.registros, real
+
+
+def test_2_el_plan_no_descarga_mientras_vierte(solo_bateria):
+    # Tarde cara con FV aún produciendo: descargar la batería para verter sería rentable,
+    # pero el simulador lo prohíbe (la batería solo cubre demanda neta positiva).
+    omie = np.full(96, 0.02)
+    omie[64:72] = 0.50
+    fv = np.zeros(96)
+    fv[40:72] = 50.0
+    ent = _ent(solo_bateria, date(2024, 4, 10), omie=omie, base=5.0, fv=fv)
+    plan, reg, real = _plan_y_ejecucion(solo_bateria, ent, solo_bateria.cliente.bateria.e_max)
+    c = plan.consignas
+    assert not ((c["plan_exp_kw"] > 1e-6) & (c["bat_kw"] < -1e-6)).any()
+    assert np.abs(reg.sp_bat_kw - (reg.carga_kw - reg.descarga_kw)).max() < 1e-6
+    assert real == pytest.approx(plan.coste_previsto, abs=1e-6)
+
+
+def test_3_sin_carga_y_descarga_simultaneas_con_precio_muy_negativo(solo_bateria):
+    ent = _ent(solo_bateria, date(2024, 4, 10), omie=-1.0, base=5.0)
+    plan, _, real = _plan_y_ejecucion(solo_bateria, ent, solo_bateria.cliente.bateria.e_max)
+    assert plan.simultaneidad_kwh < 1e-6
+    assert real == pytest.approx(plan.coste_previsto, abs=1e-6)

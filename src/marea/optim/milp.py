@@ -23,10 +23,10 @@ valor_terminal``. Valor terminal (parametrizable, ``ValorTerminal``): precio ``v
 media de p_compra prevista en los últimos ``ventana_cuartos``; batería ``vt·eta_d·e_fin``;
 flota pendiente ``-vt/rendimiento`` por kWh; frío ``-C·(T_fin - consigna)/cop_ref·vt``.
 
-Binarias mínimas: importar y verter a la vez no compensa mientras p_compra > p_exc; solo en
-los cuartos donde no se cumple (OMIE muy negativo) se añade una binaria de exclusividad.
-Cargar y descargar a la vez solo pierde energía (pérdidas + desgaste); un test comprueba
-que no ocurre (``exclusividad_bateria=True`` añade además una binaria por cuarto).
+Binarias mínimas, solo donde la relajación lineal podría hacer algo que el simulador no
+permite: (a) importar y verter a la vez, en cuartos con p_compra <= p_exc; (b) modo de la
+batería (carga/reposo frente a descarga sin verter), en cuartos con FV prevista o con
+p_compra <= 0. ``exclusividad_bateria=True`` pone (b) en todos los cuartos.
 El tope mensual de compensación no entra (se aplica en la liquidación).
 """
 
@@ -168,10 +168,22 @@ def planificar(
         return m.e[t] == prev + (bat.eta_c * m.ch[t] - m.dis[t] / bat.eta_d) * DT_H
 
     m.c_bat = pyo.Constraint(m.T, rule=_bat)
-    if exclusividad_bateria:  # opcional: una binaria por cuarto
-        m.z = pyo.Var(m.T, domain=pyo.Binary)
-        m.c_zc = pyo.Constraint(m.T, rule=lambda m, t: m.ch[t] <= bat.potencia_kw * m.z[t])
-        m.c_zd = pyo.Constraint(m.T, rule=lambda m, t: m.dis[t] <= bat.potencia_kw * (1 - m.z[t]))
+    # Modo de la batería (binaria u): u=1 carga/reposo (puede verter), u=0 descarga (sin
+    # cargar y sin verter). Igual que el simulador: una sola consigna con signo y la
+    # descarga limitada a la demanda neta positiva (nunca descarga mientras vierte FV).
+    # Solo hace falta donde puede convenir lo contrario: cuartos con FV prevista (descargar
+    # para verter caro) o con p_compra <= 0 (cargar y descargar a la vez para disipar).
+    if exclusividad_bateria:
+        cuartos_u = list(range(n))
+    else:
+        cuartos_u = [t for t in range(n) if ent.fv_kw[t] > 1e-9 or ent.p_compra[t] <= 1e-9]
+    if cuartos_u:
+        pb = bat.potencia_kw
+        m.TU = pyo.Set(initialize=cuartos_u)
+        m.u = pyo.Var(m.TU, domain=pyo.Binary)
+        m.c_uc = pyo.Constraint(m.TU, rule=lambda m, t: m.ch[t] <= pb * m.u[t])
+        m.c_ud = pyo.Constraint(m.TU, rule=lambda m, t: m.dis[t] <= pb * (1 - m.u[t]))
+        m.c_ue = pyo.Constraint(m.TU, rule=lambda m, t: m.exp[t] <= cli.limite_vertido_kw * m.u[t])
 
     pend = {}
     for j in J:
