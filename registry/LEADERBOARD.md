@@ -2,17 +2,20 @@
 
 Generado por `marea` a partir de `registry/experiments.jsonl`. No editar a mano.
 
-- Candidatos evaluados (N global, no reiniciable): **1**
-- En el ranking (árbol limpio): 1; borradores: 0
+- Candidatos evaluados (N global, no reiniciable): **4**
+- En el ranking (árbol limpio): 4; borradores: 0
 - Caja fuerte: abierta **0/1** veces
 
 | ID | Fecha (UTC) | Estado | Commit | Hipótesis |
 |---|---|---|---|---|
 | EXP-0001 | 2026-12-14T15:58:57Z | ranking | fbcb6d305d | E0: D con previsores triviales de persistencia (precio publicado o último día publicado; FV y temperatura del último día observado, ERA5 ~6 días de retraso; consumo de 7 días antes). Config experimentos/E0.yaml. Campeón inicial. Espero ahorro positivo frente a C* por conocer el precio de D, y una fracción frente a E baja por la FV retrasada. |
+| EXP-0002 | 2026-12-14T16:09:50Z | ranking | e14a0110c7 | E1: FV y temperatura exterior desde la meteo PREVISTA (ECMWF IFS 0,25 Zaragoza, respaldo ICON-EU; emisión más reciente disponible en tau) con la cadena pvlib del banco; resto como E0. Config experimentos/E1.yaml. Espero bajar mucho el nMAE de FV y mejorar el ahorro frente a E0 en Dev-A y Dev-B. |
+| EXP-0003 | 2026-12-14T16:09:52Z | ranking | e14a0110c7 | E2: E1 + consumo base con el perfil del día más reciente del mismo tipo de día español (laborable, sábado, domingo/festivo; festivos de España y Aragón). Config experimentos/E2.yaml. Espero menor error de consumo que la persistencia semanal (festivos) y una mejora en EUR pequeña, quizá por debajo del efecto mínimo. |
+| EXP-0004 | 2026-12-14T16:09:54Z | ranking | e14a0110c7 | E3: E2 + precio de D+1 con LightGBM directo horario (lags publicados en tau, calendario, meteo prevista de Zaragoza, Madrid, Sevilla y Badajoz), reentrenado cada mes con ventana de 365 días e hiperparámetros congelados de Pulso. Config experimentos/E3.yaml. Espero bajar el MAE de precio D+1 frente a la persistencia y algo de mejora en EUR por planificar mejor la batería entre D y D+1. |
 
 ## Resultados en Desarrollo (exploratorio; cliente HIPOTÉTICO y SIMULADO)
 
-- Experimentos con resultado: **1** (de N = 1)
+- Experimentos con resultado: **1** (de N = 4)
 - Campeón vigente: **EXP-0001**
 - Ahorro = coste(C*) - coste(D), C* = la mejor de C y C2 en cada periodo; EUR sin impuestos ni término de potencia. Fracción = ahorro(D) / ahorro(E) (E = oráculo del horizonte, no es un techo global).
 
