@@ -143,10 +143,29 @@ def entorno(repo: Path = PROJECT_ROOT) -> dict:
     return out
 
 
+def ruta_publica(ruta: Path, raiz: Path | None = None) -> str:
+    """Ruta sin datos personales: relativa a la raíz del repo o un identificador.
+
+    Las entradas del registro son públicas: nunca guardan rutas absolutas (usuario, disco).
+    Fuera del repo (p. ej. el almacén del árbol principal usado desde un worktree) se guarda
+    ``externo:<hash corto de la ruta>``, que basta para ver si dos ejecuciones usaron el mismo.
+    """
+    ruta = Path(ruta).expanduser().resolve()
+    raiz = Path(raiz if raiz is not None else PROJECT_ROOT).resolve()
+    try:
+        return ruta.relative_to(raiz).as_posix() or "."
+    except ValueError:
+        clave = hashlib.sha256(ruta.as_posix().lower().encode("utf-8")).hexdigest()[:12]
+        return f"externo:{clave}"
+
+
 def origen_datos() -> dict:
+    """Dónde está el almacén, sin rutas absolutas (desde 15/12/2026; las entradas viejas no
+    se reescriben)."""
+    env = os.environ.get("MAREA_DATOS")
     return {
-        "MAREA_DATOS": os.environ.get("MAREA_DATOS"),
-        "raiz_datos": DATA_ROOT.as_posix(),
+        "MAREA_DATOS": ruta_publica(Path(env)) if env else None,
+        "raiz_datos": ruta_publica(DATA_ROOT),
     }
 
 

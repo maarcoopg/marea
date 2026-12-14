@@ -62,3 +62,16 @@ def test_hash_frame_estable_y_sensible():
     df = pd.DataFrame({"a": [1, 2]}, index=pd.date_range("2024-01-01", periods=2, tz="UTC"))
     assert provenance.hash_frame(df) == provenance.hash_frame(df.copy())
     assert provenance.hash_frame(df) != provenance.hash_frame(df.assign(a=[1, 3]))
+
+
+def test_origen_datos_sin_rutas_absolutas(tmp_path, monkeypatch):
+    from marea.config import PROJECT_ROOT
+    from marea.protocol import huella
+
+    assert huella.ruta_publica(PROJECT_ROOT / "data") == "data"
+    fuera = huella.ruta_publica(tmp_path / "otro" / "data")
+    assert fuera.startswith("externo:") and str(tmp_path.name) not in fuera
+    monkeypatch.setenv("MAREA_DATOS", str(tmp_path))
+    origen = huella.origen_datos()
+    for v in origen.values():
+        assert ":/" not in v and ":\\" not in v and not v.startswith("/")

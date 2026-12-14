@@ -55,6 +55,7 @@ def _diario(estado, repo, dia, loader, banco, *, ahora=None, versiones=None, **k
         versiones=versiones,
         loader=loader,
         banco=banco,
+        **kw,
     )
 
 

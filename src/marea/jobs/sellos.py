@@ -5,6 +5,7 @@ Actions) o una carpeta cualquiera (ensayos y pruebas)::
 
     registry/seals.jsonl         cadena encadenada por hash (``marea.protocol.registry``)
     planes/<AAAA-MM-DD>/<v>.json plan sellado de cada versión y línea (solo el día D)
+    tiempo/<AAAA-MM-DD>/<v>.tsr  sello de tiempo RFC 3161 de la entrada ``sello`` (TSA externa)
     estado/<v>.json              último estado REAL simulado de cada versión (puntuación)
     resultados.jsonl             costes diarios por versión (puntuación)
     web-data/*.json              export estático para la web y la API
@@ -15,7 +16,8 @@ Tipos de entrada de la cadena:
   ``primer_dia`` es la fecha de congelación: se puntúa solo desde ahí.
 - ``sello``: plan de D con ``plan_sha256`` (contenido del fichero del plan),
   ``entradas_sha256`` (lo que vio el planificador en ``tau``), commit del código, id de la
-  ejecución de Actions y si llegó antes del corte. La hora la acredita GitHub (push).
+  ejecución de Actions y si llegó antes del corte. La hora la acredita un sello de tiempo
+  RFC 3161 de una TSA externa sobre el hash de la entrada (``marea.jobs.tiempo``), no git.
 - ``respaldo``: no hubo plan válido (fallo, tarde, sin ejecución, sin tarifa): se aplica
   la regla C. El día cuenta igual.
 
@@ -68,6 +70,19 @@ class AlmacenVivo:
 
     def ruta_estado(self, version: str) -> Path:
         return self.raiz / "estado" / f"{version}.json"
+
+    def ruta_prueba(self, dia: date, version: str) -> Path:
+        return self.raiz / "tiempo" / dia.isoformat() / f"{version}.tsr"
+
+    def guardar_prueba(self, dia: date, version: str, token: bytes) -> Path:
+        path = self.ruta_prueba(dia, version)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(token)
+        return path
+
+    def leer_prueba(self, dia: date, version: str) -> bytes | None:
+        path = self.ruta_prueba(dia, version)
+        return path.read_bytes() if path.is_file() else None
 
     @property
     def resultados(self) -> Path:

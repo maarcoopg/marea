@@ -8,12 +8,24 @@ Cadenas: ``experiments.jsonl`` (experimentos y eventos del protocolo),
 ``vault_log.jsonl`` (caja fuerte) y ``seals.jsonl`` (sellos del vivo).
 El contador N global se deriva de la cadena de experimentos: no se puede reiniciar
 sin romperla.
+
+Leer la última entrada y escribir la nueva se hace bajo un bloqueo de archivo entre
+procesos (``bloqueo``): dos comandos a la vez (p. ej. ``exp sensibilidades`` y ``exp
+verify``) no pueden escribir el mismo ``n``/``prev``. El cerrojo vive en la carpeta
+temporal del sistema (no ensucia el repositorio ni la rama ``sellos``) y lo libera el
+sistema operativo si el proceso muere.
 """
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
+import os
+import tempfile
+import threading
+import time
+from collections.abc import Iterator
 from pathlib import Path
 
 import pandas as pd
@@ -28,6 +40,77 @@ GENESIS = "0" * 64
 CHAIN_NAMES = ("experiments", "vault_log", "seals")
 LEADERBOARD = "LEADERBOARD.md"
 VAULT_BUDGET = 1
+ESPERA_BLOQUEO_S = 120.0
+
+_locales: dict[str, threading.RLock] = {}
+_profundidad: dict[str, int] = {}
+_guarda = threading.Lock()
+
+
+def _ruta_cerrojo(path: Path) -> Path:
+    clave = hashlib.sha256(str(Path(path).resolve()).lower().encode("utf-8")).hexdigest()[:24]
+    return Path(tempfile.gettempdir()) / "marea-cerrojos" / f"{clave}.lock"
+
+
+def _intentar(fh) -> bool:
+    try:
+        if os.name == "nt":
+            import msvcrt
+
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return False
+    return True
+
+
+def _soltar(fh) -> None:
+    if os.name == "nt":
+        import msvcrt
+
+        fh.seek(0)
+        msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
+@contextlib.contextmanager
+def bloqueo(path: Path, *, espera_s: float = ESPERA_BLOQUEO_S) -> Iterator[None]:
+    """Bloqueo exclusivo entre procesos (y hilos) sobre la cadena ``path``. Reentrante."""
+    clave = str(_ruta_cerrojo(path))
+    with _guarda:
+        rlock = _locales.setdefault(clave, threading.RLock())
+    with rlock:
+        if _profundidad.get(clave, 0):
+            _profundidad[clave] += 1
+            try:
+                yield
+            finally:
+                _profundidad[clave] -= 1
+            return
+        cerrojo = Path(clave)
+        cerrojo.parent.mkdir(parents=True, exist_ok=True)
+        with cerrojo.open("a+b") as fh:
+            limite = time.monotonic() + espera_s
+            while not _intentar(fh):
+                if time.monotonic() > limite:
+                    raise ProtocolError(
+                        f"{Path(path).name}: otro proceso tiene la cadena bloqueada "
+                        f"más de {espera_s:.0f} s ({cerrojo})"
+                    )
+                time.sleep(0.02)
+            _profundidad[clave] = 1
+            try:
+                yield
+            finally:
+                _profundidad[clave] = 0
+                _soltar(fh)
 
 
 def canonical(obj: object) -> str:
@@ -76,7 +159,14 @@ class Chain:
             prev = entry.get("hash", "")
         return problems
 
+    def bloqueo(self) -> contextlib.AbstractContextManager[None]:
+        return bloqueo(self.path)
+
     def append(self, tipo: str, datos: dict, *, now: pd.Timestamp | None = None) -> dict:
+        with self.bloqueo():
+            return self._append(tipo, datos, now=now)
+
+    def _append(self, tipo: str, datos: dict, *, now: pd.Timestamp | None) -> dict:
         problems = self.verify()
         if problems:
             raise ChainBroken("; ".join(problems))
@@ -147,6 +237,14 @@ class Registry:
         hipotesis = hipotesis.strip()
         if not hipotesis:
             raise ProtocolError("La hipótesis es obligatoria y debe escribirse antes de ejecutar")
+        with self.experiments.bloqueo():
+            entry = self._new_experiment(hipotesis, zones_path=zones_path, now=now)
+        self.write_leaderboard()
+        return entry
+
+    def _new_experiment(
+        self, hipotesis: str, *, zones_path: Path | None, now: pd.Timestamp | None
+    ) -> dict:
         self.require_valid()
         zones_path = zones_path or ZONES_PATH
         commit = gitutil.head_commit(self.repo) if gitutil.is_repo(self.repo) else None
@@ -164,9 +262,7 @@ class Registry:
             "zonas_sha256": file_hash(zones_path),
             "zonas_bloqueadas": verify_lock(zones_path) is not None,
         }
-        entry = self.experiments.append("experimento", datos, now=now)
-        self.write_leaderboard()
-        return entry
+        return self.experiments.append("experimento", datos, now=now)
 
     def _registry_prefix(self) -> tuple[str, ...]:
         try:

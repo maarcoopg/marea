@@ -322,6 +322,29 @@ def _resultado_sens(n2_total: dict) -> dict:
     }
 
 
+def _cliente_campeon(cid: str, reg: list[dict] | None) -> str:
+    """Cliente del campeón: el de sus sensibilidades registradas o, si no hay, su config."""
+    from marea.protocol.sensibilidades import TIPO
+
+    reg = reg or []
+    registrados = [
+        e["datos"]["cliente"]
+        for e in reg
+        if e["tipo"] == TIPO
+        and e["datos"]["campeon"] == cid
+        and e["datos"]["grupo"] == "una_a_una"
+        and e["datos"]["clave"] != "cliente"
+    ]
+    if registrados:
+        return registrados[-1]
+    res = [e["datos"] for e in reg if e["tipo"] == "resultado" and e["datos"]["id"] == cid]
+    if res and res[-1].get("config"):
+        path = PROJECT_ROOT / "experimentos" / res[-1]["config"]
+        if path.is_file():
+            return (yaml.safe_load(path.read_text("utf-8")) or {}).get("cliente", "mixto")
+    return "mixto"
+
+
 def sensibilidades(esc: dict, reg: list[dict] | None = None) -> dict:
     """Sensibilidades del banco con los puntos registrados (``analisis_sensibilidad``).
 
@@ -343,7 +366,7 @@ def sensibilidades(esc: dict, reg: list[dict] | None = None) -> dict:
         for e in reg or []
         if e["tipo"] == TIPO and e["datos"]["campeon"] == esc["campeon"]
     }
-    pts = {p.id: p for p in puntos(path=SENSIBILIDADES)}
+    pts = {p.id: p for p in puntos(_cliente_campeon(esc["campeon"], reg), SENSIBILIDADES)}
 
     def valor(pid: str):
         if pts[pid].base:

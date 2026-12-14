@@ -2,6 +2,8 @@ name: Vivo puntuación
 
 # Simulación continua con datos reales (ERA5 llega con ~6 días de retraso) y export
 # estático (web-data/) en la rama `sellos`. Cada versión se puntúa solo desde su congelación.
+# Un sello solo cuenta como a tiempo con un sello de tiempo RFC 3161 válido (firma contra
+# vivo/tsa/cacert.pem) y anterior al corte; si no, regla C. La hora de git no cuenta.
 on:
   schedule:
     - cron: "15 7 * * *"
@@ -65,6 +67,11 @@ jobs:
 
       - name: Verificar sellos
         run: marea live verificar --estado _estado
+
+      - name: Raíz de la TSA y openssl
+        run: |
+          openssl version
+          test -s vivo/tsa/cacert.pem || echo "::warning::Falta vivo/tsa/cacert.pem: ningún sello podrá acreditar su hora (regla C)"
 
       - name: Puntuar y exportar
         run: marea live puntuar --estado _estado --publicar
