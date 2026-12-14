@@ -87,6 +87,19 @@ def fetch_meteo(
         typer.echo(f"{name}: {almacen.write_series(name, df)}")
 
 
+@fetch_app.command("esios")
+def fetch_esios(desde: Fecha = None, hasta: Fecha = None) -> None:
+    """Previsiones D+1 de REE (demanda, eólica, FV). Caché mensual; token fuera del repo."""
+    from marea.data.ingest import esios
+
+    _logging()
+    start, end = _d(desde, INICIO), _d(hasta, _hoy() + timedelta(days=1))
+    for serie in esios.INDICADORES:
+        df = esios.descargar(serie, start, end)
+        counts = almacen.write_series(serie, df, key=("ts_utc",))
+        typer.echo(f"{serie} {start}..{end}: {len(df)} filas {counts}")
+
+
 @fetch_app.command("consumo")
 def fetch_consumo() -> None:
     """KIT y GoiEner (no residenciales) → perfiles; serie de consumo base con semilla dev."""
