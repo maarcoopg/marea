@@ -137,16 +137,34 @@ def spa_hansen(
     for b in range(remuestreos):
         boot[b] = x[indices_estacionario(n, media_bloque, rng)].mean(axis=0)
     omega = np.sqrt(n) * boot.std(axis=0, ddof=0)
-    omega = np.where(omega > 0, omega, np.inf)
-    t_obs = max(float(np.max(np.sqrt(n) * media / omega)), 0.0)
+    # Columnas sin dispersión (d constante): no hay incertidumbre, cuenta el signo de la
+    # media. Positiva -> mejora segura (estadístico +inf); nula o negativa -> no aporta.
+    plana = (np.ptp(x, axis=0) == 0) | ~(omega > 0)
+    seguro = plana & (media > 0)
+    om = np.where(plana, 1.0, omega)
+    t_cols = np.where(plana, np.where(seguro, np.inf, -np.inf), np.sqrt(n) * media / om)
+    t_obs = max(float(np.max(t_cols)), 0.0)
     umbral = -np.sqrt(2 * np.log(np.log(n))) if n > 15 else -np.inf
-    g = np.where(np.sqrt(n) * media / omega >= umbral, media, 0.0)
-    z = np.sqrt(n) * (boot - g) / omega  # centrado: media 0 salvo los muy negativos
+    g = np.where(t_cols >= umbral, media, 0.0)
+    z = np.sqrt(n) * (boot - g) / om  # centrado: media 0 salvo los muy negativos
+    z[:, plana] = 0.0  # sin variación remuestreada
     t_boot = np.maximum(z.max(axis=1), 0.0)
+    excedencias = int(np.sum(t_boot >= t_obs))
     return {
         "estadistico": t_obs,
-        "p_valor": float(np.mean(t_boot >= t_obs)),
+        "p_valor": excedencias / remuestreos,
+        "excedencias": excedencias,
+        "remuestreos": remuestreos,
+        "p_texto": p_texto(excedencias, remuestreos),
+        "columnas_sin_dispersion": int(plana.sum()),
         "candidatos": k,
         "dias": n,
         "media_bloque": media_bloque,
     }
+
+
+def p_texto(excedencias: int, remuestreos: int) -> str:
+    """p-valor bootstrap con su resolución: nunca "0.000", sino "p < 1/B"."""
+    if excedencias == 0:
+        return f"p < 1/{remuestreos} (0/{remuestreos} excedencias)"
+    return f"p = {excedencias}/{remuestreos} = {excedencias / remuestreos:.4f}"

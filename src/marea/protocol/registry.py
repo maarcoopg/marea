@@ -20,6 +20,7 @@ import pandas as pd
 
 from marea.errors import ChainBroken, ProtocolError
 from marea.protocol import gitutil
+from marea.protocol.stats import p_texto
 from marea.protocol.zones import ZONES_PATH, file_hash, verify_lock
 from marea.timeutils import iso_utc, now_utc
 
@@ -252,11 +253,63 @@ class Registry:
         spa = [p for p in promo.values() if "spa_descriptivo" in p]
         if spa:
             u = spa[-1]["spa_descriptivo"]
+            b = int(u.get("remuestreos") or spa[-1]["parametros"]["remuestreos"])
+            exc = u.get("excedencias", round(u["p_valor"] * b))
             lines += [
                 "",
-                f"SPA de Hansen (descriptivo, no es puerta) en la última promoción: p = "
-                f"{u['p_valor']:.3f} con {u['candidatos']} candidatos frente al campeón.",
+                f"SPA de Hansen (descriptivo, no es puerta) en la última promoción: "
+                f"{p_texto(exc, b)}, con {u['candidatos']} candidatos frente al campeón.",
             ]
+        lines += self._tabla_verificaciones(entries) + self._tabla_analisis(entries)
+        return lines
+
+    @staticmethod
+    def _tabla_verificaciones(entries: list[dict]) -> list[str]:
+        ver = [e for e in entries if e["tipo"] == "verificacion"]
+        if not ver:
+            return []
+        lines = [
+            "",
+            "## Verificaciones (re-ejecución con el código actual; no cuentan en N)",
+            "",
+            "| ID | Fecha (UTC) | Commit | Coincide | Máx. dif. D EUR/día | "
+            "Máx. dif. fijas EUR/día | Ahorro total EUR/día (registrado -> ahora) |",
+            "|---|---|---|---|---:|---:|---|",
+        ]
+        for e in ver:
+            d = e["datos"]
+            dif = d.get("max_dif_eur_dia") or {}
+            fijas = max((v for k, v in dif.items() if k != "D"), default=float("nan"))
+            a0, a1 = d["ahorro_D_eur_dia"]["total"]
+            lines.append(
+                f"| {d['id']} | {e['ts_utc']} | {(d.get('commit') or '-')[:10]} | "
+                f"{'sí' if d['coincide'] else 'NO'} | {dif.get('D', float('nan')):.4f} | "
+                f"{fijas:.4f} | {a0} -> {a1} |"
+            )
+        return lines
+
+    @staticmethod
+    def _tabla_analisis(entries: list[dict]) -> list[str]:
+        an = [e for e in entries if e["tipo"] == "analisis"]
+        if not an:
+            return []
+        lines = [
+            "",
+            "## Análisis de diagnóstico (no son candidatos; no cuentan en N)",
+            "",
+            "| Análisis | Variante (perfecta) | Ahorro Dev-A EUR/día | Ahorro Dev-B EUR/día | "
+            "Fracción vs E | Commit |",
+            "|---|---|---:|---:|---:|---|",
+        ]
+        for e in an:
+            d = e["datos"]
+            n2 = d["nivel2"]
+            frac = n2["total"]["fraccion_D_sobre_E"]
+            lines.append(
+                f"| {d['analisis']} | {d['variante']} | {_num(n2['dev_a']['ahorro_D_eur_dia'])} | "
+                f"{_num(n2['dev_b']['ahorro_D_eur_dia'])} | "
+                f"{'-' if frac is None else f'{frac:.1%}'} | {(d.get('commit') or '-')[:10]} |"
+            )
         return lines
 
 
