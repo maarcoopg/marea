@@ -18,7 +18,9 @@ from datetime import date, timedelta
 import pandas as pd
 
 from marea import consumo
+from marea.config import DATA_ROOT
 from marea.data import almacen
+from marea.data.loader import LIBRE_DIR
 from marea.jobs import nucleo
 from marea.timeutils import local_midnight_utc
 
@@ -65,6 +67,8 @@ def descargar_meteo(desde: date, hasta: date, hoy: date) -> dict[str, int]:
         name = om.serie_prev(modelo, punto.nombre)
         out[name] = sum(almacen.write_series(name, df, key=("ts_utc", "plazo_dias")).values())
     fin_real = min(hasta, hoy - timedelta(days=1))
+    # Aunque ERA5 aún no tenga nada del puente, la serie debe existir (vacía) en el almacén.
+    (DATA_ROOT / LIBRE_DIR / om.serie_real(nave.nombre)).mkdir(parents=True, exist_ok=True)
     if fin_real >= desde:
         df = om.fetch_real(nave, desde, fin_real)
         name = om.serie_real(nave.nombre)
