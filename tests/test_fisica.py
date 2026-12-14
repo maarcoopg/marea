@@ -119,14 +119,17 @@ def test_frio_dentro_de_banda(banco):
     r = sim.ejecutar(calor, [], _estado(sin_flota, t=2.0), Fijo(frio=0.0))
     assert r.registros["t_frio"].max() <= fr.t_max + 1e-9
     assert r.registros["frio_kw"].max() > 0  # el guardián enciende el compresor
-    # Límite físico del banco: a 40 C en horario laborable el compresor (25 kW, COP ~1,8)
-    # no basta; satura al máximo y T sube por encima de t_max (se declara, no se oculta).
-    horno = _ent(sin_flota, [date(2024, 7, 10)], t=40.0)
-    r = sim.ejecutar(horno, [], _estado(sin_flota, t=3.5), Fijo(frio=0.0))
-    sobre = r.registros["t_frio"] > fr.t_max + 1e-9
-    assert sobre.any() and (r.registros.loc[sobre, "frio_kw"] == fr.compresor_kw).all()
+    # Temperatura exterior de diseño (40 C) en laborable: el control por defecto (termostato
+    # 2 +-0,5 C) mantiene la banda sin que el guardián tenga que intervenir.
+    from marea.lines.controladores import ControlPorDefecto
+
+    horno = _ent(sin_flota, [date(2024, 7, 10), date(2024, 7, 11)], t=40.0)
+    r = sim.ejecutar(horno, [], _estado(sin_flota, t=2.0), ControlPorDefecto(sin_flota))
+    assert r.registros["t_frio"].max() <= 2.5 + 0.5  # holgura de un cuarto sobre la histéresis
+    assert (r.registros["frio_kw"] <= fr.compresor_kw + 1e-9).all()
+    assert (r.registros["sp_frio_kw"] == r.registros["frio_kw"]).mean() > 0.95
     frio_ext = _ent(sin_flota, [date(2024, 1, 10)], t=0.0)
-    r = sim.ejecutar(frio_ext, [], _estado(sin_flota, t=2.0), Fijo(frio=25.0))
+    r = sim.ejecutar(frio_ext, [], _estado(sin_flota, t=2.0), Fijo(frio=fr.compresor_kw))
     assert r.registros["t_frio"].min() >= fr.t_min - 1e-9
     # Paso de Euler a mano en el primer cuarto con consigna 0
     r = sim.ejecutar(calor, [], _estado(sin_flota, t=2.0), Fijo(frio=0.0))

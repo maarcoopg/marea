@@ -32,7 +32,13 @@ comunes:
     carga_interna_kw: 12        # siempre (ventiladores, luz, desescarche)
     carga_interna_laborable_kw: 8  # adicional en laborables 07-19 h (puertas, entrada de producto)
     horas_laborables: [7, 19]
-    compresor_kw: 25            # eléctrico, modulación continua 0..máx (relajación)
+    # Compresor dimensionado a la temperatura exterior de diseño de Zaragoza (~40 C; récord
+    # ~44 C), decisión de P.A.D.Y. tras ver que 25 kW no mantenía la banda en verano.
+    # Carga a 40 C en laborable con T = 2,5 C (tope del termostato): 12 + 8 + 0,8 x 37,5
+    # = 50 kW térmicos. COP(40 C) = 0,40 x 265,15 / (323,15 - 265,15) = 1,83 -> 27,3 kW
+    # eléctricos. Con 40 kW: 73 kW frigoríficos a 40 C (+46 % de margen para recuperar tras
+    # aperturas y entrada de producto) y 68 kW a 44 C (aún > 53 kW de carga).
+    compresor_kw: 40            # eléctrico, modulación continua 0..máx (relajación)
     cop: {factor_carnot: 0.40, t_evap_c: -8.0, t_cond_min_c: 25.0, salto_cond_k: 10.0}
     modelo: "C·dT/dt = Q_int + UA·(T_ext − T) − COP·P ; Euler explícito con paso de 15 min"
   flota:
@@ -52,7 +58,8 @@ clientes:
     flota: true
   solo_frio:
     descripcion: "nave con cámara de frío, sin flota"
-    potencias_contratadas_kw: [50, 50, 55, 55, 60, 80]
+    # Subidas con el compresor de 40 kW (base ~16 kW de pico + frío 40 kW a plena carga).
+    potencias_contratadas_kw: [60, 60, 65, 65, 70, 90]
     frio: true
     flota: false
   solo_flota:
