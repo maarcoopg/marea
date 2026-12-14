@@ -229,12 +229,13 @@ class Registry:
             "",
             "| ID | Nombre | Ahorro Dev-A EUR/día | Ahorro Dev-B EUR/día | Ahorro total EUR | "
             "Fracción vs E | MAE precio D+1 EUR/MWh | nMAE FV | Sesgo FV | nMAE consumo | "
-            "Promoción |",
-            "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|",
+            "Regla | Promoción |",
+            "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|",
         ]
         for i, r in sorted(res.items()):
             n2, n1 = r["nivel2"], r["nivel1"]
             pr = promo.get(i)
+            regla = "-" if pr is None else pr.get("version_regla", "v1")
             if pr is None:
                 estado = "pendiente"
             elif pr["aceptada"]:
@@ -248,7 +249,7 @@ class Registry:
                 f"{_num(n2['total']['ahorro_D_eur'], '.0f')} | "
                 f"{'-' if frac is None else f'{frac:.1%}'} | "
                 f"{n1['precio_d1_mae_eur_mwh']:.1f} | {n1['fv_d_nmae']:.3f} | "
-                f"{n1['fv_d_sesgo']:+.3f} | {n1['consumo_d_nmae']:.3f} | {estado} |"
+                f"{n1['fv_d_sesgo']:+.3f} | {n1['consumo_d_nmae']:.3f} | {regla} | {estado} |"
             )
         spa = [p for p in promo.values() if "spa_descriptivo" in p]
         if spa:
@@ -260,7 +261,30 @@ class Registry:
                 f"SPA de Hansen (descriptivo, no es puerta) en la última promoción: "
                 f"{p_texto(exc, b)}, con {u['candidatos']} candidatos frente al campeón.",
             ]
+        lines += self._notas_cambios(entries)
         lines += self._tabla_verificaciones(entries) + self._tabla_analisis(entries)
+        return lines
+
+    @staticmethod
+    def _notas_cambios(entries: list[dict]) -> list[str]:
+        cambios = [e for e in entries if e["tipo"] == "cambio_protocolo"]
+        if not cambios:
+            return []
+        lines = [
+            "",
+            "**Cambios de la regla de promoción** (cada candidato se evalúa con la "
+            "versión vigente cuando se registró; los veredictos anteriores no cambian):",
+            "",
+        ]
+        for e in cambios:
+            d = e["datos"]
+            lines.append(
+                f"- {e['ts_utc']}: regla {d['version_anterior']} -> **{d['version_regla']}** "
+                f"(efecto mínimo: max({d['parametros']['efecto_relativo']:.0%} del ahorro del "
+                f"campeón, {d['parametros']['efecto_absoluto_eur_dia']} EUR/día)), aprobada por "
+                f"{d['aprobado_por']}; desde EXP-{d['n_global_al_cambiar'] + 1:04d}. "
+                f"Motivo: {d['motivo']}"
+            )
         return lines
 
     @staticmethod

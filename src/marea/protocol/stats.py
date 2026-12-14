@@ -8,7 +8,14 @@ Entrada: diferencia diaria emparejada ``d_t = coste(campeón)_t - coste(candidat
    intervalo al 95 % de la media de ``d`` es > 0 con AMBOS tamaños de bloque.
 2. Media de ``d`` > 0 en Dev-A y en Dev-B por separado.
 3. Efecto mínimo: media de ``d`` > max(1 % del ahorro medio diario del campeón frente a C*,
-   0,5 EUR/día) (parametrizable).
+   suelo absoluto) (parametrizable). Suelo: 0,5 EUR/día en la regla v1; sin suelo en la v2.
+
+Versiones de la regla (``REGLAS``): cada candidato se evalúa con la versión vigente cuando
+se REGISTRÓ (entrada ``cambio_protocolo`` del registro anterior a su ``experimento``).
+- v1 (Fase 3): suelo de 0,5 EUR/día.
+- v2 (15/12/2026, aprobada por Marco): sin suelo, solo el 1 % del ahorro del campeón. Motivo:
+  los oráculos parciales mostraron que una sola mejora de previsión libera como mucho
+  ~0,7 EUR/día, así que 0,5 EUR/día era casi inalcanzable.
 4. Guarda de calibración FV: |sesgo FV del candidato| <= |sesgo del campeón| + margen.
 
 SPA de Hansen (2005) sobre la familia de candidatos frente al campeón: se calcula y se
@@ -31,9 +38,16 @@ class ParametrosPromocion:
     efecto_absoluto_eur_dia: float = 0.5
     margen_sesgo_fv: float = 0.02
     semilla: int = 20261214
+    version: str = "v1"
 
     def como_dict(self) -> dict:
         return {**asdict(self), "bloques": list(self.bloques)}
+
+
+REGLAS: dict[str, ParametrosPromocion] = {
+    "v1": ParametrosPromocion(),
+    "v2": ParametrosPromocion(efecto_absoluto_eur_dia=0.0, version="v2"),
+}
 
 
 def indices_bloques(n: int, bloque: int, rng: np.random.Generator) -> np.ndarray:

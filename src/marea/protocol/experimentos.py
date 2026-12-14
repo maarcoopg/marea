@@ -46,7 +46,7 @@ from marea.lines.previsores import PrevisorCompuesto, PrevisorPerfecto
 from marea.optim.milp import ValorTerminal
 from marea.protocol import gitutil, huella, provenance
 from marea.protocol.registry import Registry
-from marea.protocol.stats import ParametrosPromocion, regla_promocion, spa_hansen
+from marea.protocol.stats import REGLAS, ParametrosPromocion, regla_promocion, spa_hansen
 from marea.protocol.zones import ZONES_PATH, Zones, file_hash, load_zones
 from marea.timeutils import local_midnight_utc
 
@@ -653,6 +653,42 @@ def _dias(registry: Registry, exp_id: str, raiz: Path) -> pd.DataFrame:
     return pd.read_parquet(path).set_index("dia")
 
 
+def version_regla(registry: Registry, exp_id: str) -> str:
+    """Versión de la regla vigente cuando se registró ``exp_id`` (v1 si no hubo cambios)."""
+    n = experimento(registry, exp_id)["n"]
+    cambios = [
+        e for e in registry.experiments.entries() if e["tipo"] == "cambio_protocolo" and e["n"] < n
+    ]
+    return cambios[-1]["datos"]["version_regla"] if cambios else "v1"
+
+
+def registrar_cambio_regla(
+    registry: Registry, version: str, *, motivo: str, aprobado_por: str
+) -> dict:
+    """Entrada ``cambio_protocolo``: la regla ``version`` rige para lo registrado después."""
+    if version not in REGLAS:
+        raise ProtocolError(f"Versión de regla desconocida {version!r}: {list(REGLAS)}")
+    if not motivo.strip() or not aprobado_por.strip():
+        raise ProtocolError("El cambio de regla necesita motivo y quién lo aprueba")
+    vigente = [e for e in registry.experiments.entries() if e["tipo"] == "cambio_protocolo"]
+    actual = vigente[-1]["datos"]["version_regla"] if vigente else "v1"
+    if version == actual:
+        raise ProtocolError(f"La regla {version} ya está vigente")
+    datos = {
+        "version_regla": version,
+        "version_anterior": actual,
+        "parametros": REGLAS[version].como_dict(),
+        "motivo": motivo.strip(),
+        "aprobado_por": aprobado_por.strip(),
+        "aplica_a": "experimentos registrados después de esta entrada; los anteriores "
+        "conservan su veredicto",
+        "n_global_al_cambiar": registry.n_global(),
+    }
+    entry = registry.experiments.append("cambio_protocolo", datos)
+    registry.write_leaderboard()
+    return entry
+
+
 def promover(
     exp_id: str,
     *,
@@ -662,7 +698,7 @@ def promover(
     parametros: ParametrosPromocion | None = None,
 ) -> dict:
     zones = zones or load_zones()
-    p = parametros or ParametrosPromocion()
+    p = parametros or REGLAS[version_regla(registry, exp_id)]
     if entradas(registry, "promocion", exp_id):
         raise ProtocolError(f"{exp_id} ya pasó por la regla de promoción")
     cand = _resultado(registry, exp_id)
@@ -702,6 +738,7 @@ def promover(
     datos = {
         "id": exp_id,
         "campeon_anterior": actual,
+        "version_regla": p.version,
         **regla,
         "spa_descriptivo": {**spa, "familia": familia},
         "n_global": registry.n_global(),

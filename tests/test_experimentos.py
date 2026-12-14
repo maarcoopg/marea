@@ -20,10 +20,12 @@ from marea.protocol.experimentos import (
     entradas,
     lineas_fijas,
     promover,
+    registrar_cambio_regla,
     verificar_experimento,
+    version_regla,
 )
 from marea.protocol.registry import Registry
-from marea.protocol.stats import ParametrosPromocion
+from marea.protocol.stats import REGLAS, ParametrosPromocion
 from marea.timeutils import local_midnight_utc
 from tests import sintetico
 from tests.conftest import commit_all
@@ -179,3 +181,23 @@ def test_verificacion_y_analisis_no_cuentan_en_n(tmp_path, loader, zones):
     assert reg.n_global() == 1
     tabla = (tmp_path / "registry" / "LEADERBOARD.md").read_text(encoding="utf-8")
     assert "## Verificaciones" in tabla and "## Análisis de diagnóstico" in tabla
+
+
+def test_cambio_de_regla_solo_para_lo_registrado_despues(tmp_path, loader, zones):
+    reg = Registry(tmp_path / "registry", repo=tmp_path)
+    viejo = reg.new_experiment("E0: antes del cambio")["datos"]["id"]
+    with pytest.raises(ProtocolError):
+        registrar_cambio_regla(reg, "v1", motivo="x", aprobado_por="y")  # ya vigente
+    with pytest.raises(ProtocolError):
+        registrar_cambio_regla(reg, "v9", motivo="x", aprobado_por="y")
+    with pytest.raises(ProtocolError):
+        registrar_cambio_regla(reg, "v2", motivo=" ", aprobado_por="y")
+    registrar_cambio_regla(reg, "v2", motivo="oráculos parciales", aprobado_por="Marco")
+    nuevo = reg.new_experiment("E1: después del cambio")["datos"]["id"]
+    assert version_regla(reg, viejo) == "v1"
+    assert version_regla(reg, nuevo) == "v2"
+    assert REGLAS["v2"].efecto_absoluto_eur_dia == 0.0
+    assert REGLAS["v1"].efecto_absoluto_eur_dia == 0.5
+    tabla = (tmp_path / "registry" / "LEADERBOARD.md").read_text(encoding="utf-8")
+    assert "Cambios de la regla de promoción" not in tabla  # aún sin resultados
+    assert reg.n_global() == 2 and reg.verify_all()["experiments"] == []
