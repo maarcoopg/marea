@@ -13,6 +13,7 @@ from marea.banco.cli import app as banco_app
 from marea.config import PROJECT_ROOT, REGISTRY_DIRNAME
 from marea.data.cli import app as data_app
 from marea.errors import ProtocolError
+from marea.jobs.cli import app as live_app
 from marea.protocol import provenance, vault, zones
 from marea.protocol.registry import VAULT_BUDGET, Registry
 
@@ -30,6 +31,7 @@ app.add_typer(prov_app, name="provenance")
 app.add_typer(data_app, name="data")
 app.add_typer(banco_app, name="banco")
 app.add_typer(backtest_app, name="backtest")
+app.add_typer(live_app, name="live")
 
 
 @dataclass
