@@ -36,7 +36,7 @@ import yaml
 from marea.backtest.datos import COLUMNAS, FuenteDatos
 from marea.banco import Banco, load_banco
 from marea.config import REPORTS_DIR
-from marea.data.loader import DataLoader, StoreBackend
+from marea.data.loader import DataLoader, StoreBackend, exigir_sin_entrenamiento_vivo
 from marea.errors import ProtocolError
 from marea.forecast.base import Contexto, dia_local
 from marea.forecast.combinado import PrevisorExperimento
@@ -415,6 +415,7 @@ def correr_experimento(
     comprobar_git: bool = True,
     series: dict | None = None,
 ) -> dict:
+    exigir_sin_entrenamiento_vivo("exp run")
     zones = zones or load_zones(zones_path)
     entrada = experimento(registry, exp_id)
     if entradas(registry, "resultado", exp_id):

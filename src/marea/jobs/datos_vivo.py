@@ -28,10 +28,43 @@ log = logging.getLogger(__name__)
 DIAS_ATRAS = 25  # ventana de re-descarga (cubre revisiones y huecos de días anteriores)
 
 
+HISTORIA_DIAS = 400  # historia para entrenar previsores (vivo_entrenamiento: incluye la caja)
+
+
 def ventana(modo: nucleo.Modo, dia: date, hoy: date) -> tuple[date, date]:
-    """Días [desde, hasta] a descargar: desde el puente, como mucho ``DIAS_ATRAS`` atrás."""
-    inicio = modo.inicio.tz_convert(nucleo.TZ_LOCAL).date()
+    """Días [desde, hasta] a re-descargar: desde el puente, como mucho ``DIAS_ATRAS`` atrás."""
+    inicio = modo.zones.zonas["puente"].inicio
     return max(inicio, min(dia, hoy) - timedelta(days=DIAS_ATRAS)), dia
+
+
+def inicio_historia(modo: nucleo.Modo, dia: date) -> date:
+    return max(modo.zones.zonas["pre_entrenamiento"].inicio, dia - timedelta(days=HISTORIA_DIAS))
+
+
+def _tiene_mes(serie: str, d: date) -> bool:
+    mes = f"{d:%Y-%m}.parquet"
+    return any((DATA_ROOT / sub / serie / mes).is_file() for sub in (LIBRE_DIR, "vault"))
+
+
+def descargar_historia(modo: nucleo.Modo, dia: date, hoy: date) -> dict:
+    """Una vez (después la conserva la caché de Actions): historia de precios y meteo desde
+    ``HISTORIA_DIAS`` atrás hasta el puente, para ENTRENAR previsores del vivo."""
+    from marea.data.ingest import omie
+    from marea.data.ingest import openmeteo as om
+
+    desde = inicio_historia(modo, dia)
+    hasta = modo.zones.zonas["puente"].inicio - timedelta(days=1)
+    if hasta < desde or (
+        _tiene_mes(omie.SERIE, desde) and _tiene_mes(om.serie_real(om.NAVE.nombre), desde)
+    ):
+        return {}
+    res = omie.download_range(desde, hasta)
+    almacen.write_series(omie.SERIE, res.data, key=("ts_utc",))
+    return {
+        "historia": [str(desde), str(hasta)],
+        "omie_filas": len(res.data),
+        "meteo_filas": descargar_meteo(desde, hasta, hoy),
+    }
 
 
 def descargar_omie(desde: date, hasta: date) -> int:
@@ -77,14 +110,16 @@ def descargar_meteo(desde: date, hasta: date, hoy: date) -> dict[str, int]:
 
 
 def generar_consumo_vivo(modo: nucleo.Modo, hasta: date) -> int:
-    """Consumo del cliente simulado desde el puente hasta ``hasta`` + 3 días (semilla vivo).
+    """Consumo del cliente simulado (semilla vivo) desde ``HISTORIA_DIAS`` atrás (historia para
+    entrenar, vivo_entrenamiento) hasta ``hasta`` + 3 días.
 
     Determinista por día: regenerarlo da lo mismo. ``available_at`` = cuarto + 15 min, así que
     las vistas ``as_of`` solo ven lo ya medido. Solo dentro del permiso del vivo.
     """
     with modo.permiso():
+        inicio = local_midnight_utc(inicio_historia(modo, hasta))
         df = consumo.generar_consumo(
-            modo.inicio, local_midnight_utc(hasta + timedelta(days=3)), semilla="vivo"
+            inicio, local_midnight_utc(hasta + timedelta(days=3)), semilla="vivo"
         )
         cuenta = almacen.write_series(nucleo.SERIE_CONSUMO_VIVO, df, zones=modo.zones)
     return sum(cuenta.values())
@@ -92,8 +127,9 @@ def generar_consumo_vivo(modo: nucleo.Modo, hasta: date) -> int:
 
 def actualizar(modo: nucleo.Modo, dia: date, hoy: date) -> dict:
     """Descarga incremental para planificar ``dia`` y puntuar lo pendiente (modo vivo)."""
+    modo = modo.para_entrenar()
     desde, hasta = ventana(modo, dia, hoy)
-    resumen = {"ventana": [str(desde), str(hasta)]}
+    resumen = {"ventana": [str(desde), str(hasta)], **descargar_historia(modo, dia, hoy)}
     resumen["omie_filas"] = descargar_omie(desde, hasta)
     resumen["meteo_filas"] = descargar_meteo(desde, hasta, hoy)
     resumen["consumo_filas"] = generar_consumo_vivo(modo, hasta)

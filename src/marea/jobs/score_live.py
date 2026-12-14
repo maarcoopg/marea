@@ -26,7 +26,7 @@ import pandas as pd
 
 from marea.banco import Banco, load_banco
 from marea.config import DATA_ROOT
-from marea.data.loader import DataLoader, almacen
+from marea.data.loader import DataLoader, almacen, exigir_sin_entrenamiento_vivo
 from marea.jobs import horario, nucleo
 from marea.jobs.sellos import AlmacenVivo
 from marea.lines.lineas import _entradas
@@ -95,6 +95,7 @@ def puntuar(
     db: Path | None = DB_PATH,
 ) -> dict:
     """Avanza la puntuación de todas las versiones hasta el último día con datos reales."""
+    exigir_sin_entrenamiento_vivo("score_live")
     zones = load_zones()
     m = nucleo.Modo(modo, zones)
     alm = AlmacenVivo(estado)

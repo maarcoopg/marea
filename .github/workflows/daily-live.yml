@@ -34,11 +34,11 @@ jobs:
       MAREA_SEMILLA_SECRETA: ${{ secrets.MAREA_SEMILLA_SECRETA }}
       MAREA_ESIOS_TOKEN: ${{ secrets.MAREA_ESIOS_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0  # etiquetas de las versiones congeladas (git worktree)
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: pip
@@ -50,17 +50,28 @@ jobs:
         run: bash .github/scripts/estado-sellos.sh _estado
 
       - name: Datos (caché de Actions; OMIE no va al repositorio)
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
-          path: data
+          path: |
+            data/series
+            data/vault
           key: marea-datos-vivo-${{ github.run_id }}
           restore-keys: marea-datos-vivo-
 
-      - name: Perfil de consumo (si la caché no lo trae)
+      # Perfil derivado (~40 KB), nunca en el repo: clave = hash del código que lo
+      # define (fuentes KIT/GoiEner y ajuste). Solo si cambia se descargan los ~555 MB.
+      - name: Perfil de consumo (caché por hash de fuentes)
+        id: perfil
+        uses: actions/cache@v6
+        with:
+          path: data/perfiles
+          key: marea-perfil-${{ hashFiles('src/marea/consumo.py', 'src/marea/data/ingest/consumo_fuentes.py') }}
+
+      - name: Perfil de consumo (solo si la caché no lo trae)
+        if: steps.perfil.outputs.cache-hit != 'true'
         run: |
-          if [ ! -f data/perfiles/perfil_consumo.parquet ]; then
-            marea data fetch consumo && rm -rf data/raw/kit data/raw/goiener
-          fi
+          marea data fetch consumo
+          rm -rf data/raw/kit data/raw/goiener
 
       - name: Plan y sello
         run: marea live diario --estado _estado --publicar

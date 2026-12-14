@@ -242,7 +242,9 @@ class Reentrenable:
             return
         inicio = tabla["ts_utc"].min()
         fin = tabla["ts_utc"].max() + pd.Timedelta("1h")
-        problemas = provenance.range_problems(inicio, fin, self.ctx.zones)
+        problemas = provenance.range_problems(
+            inicio, fin, self.ctx.zones, entrenamiento_vivo=self.ctx.artefactos_dir is None
+        )
         if problemas:
             raise VaultLocked(f"{self.nombre}: {'; '.join(problemas)}")
         self.modelo = self.ajustar(tabla)

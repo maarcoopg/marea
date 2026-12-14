@@ -31,7 +31,7 @@ from typing import Protocol
 import pandas as pd
 
 from marea.config import DATA_ROOT, TZ_LOCAL
-from marea.errors import NaiveTimestampError, VaultLocked
+from marea.errors import NaiveTimestampError, ProtocolError, VaultLocked
 from marea.protocol.zones import Zones, load_zones
 from marea.timeutils import to_utc, utc_index
 
@@ -77,13 +77,49 @@ def live_access_granted() -> bool:
     return _LIVE_GRANT.get() is not None
 
 
+# Permiso ``vivo_entrenamiento`` (cambio de protocolo aprobado por Marco el 15/12/2026): el
+# proceso en vivo puede LEER la caja (y el puente) solo para entrenar y alimentar previsores
+# (historia de consumo, retardos de precio, ventanas de 365 días). Nunca para puntuar ni
+# producir métricas de fechas de la caja. Solo se activa DENTRO del permiso del vivo.
+_LIVE_TRAINING: ContextVar[str | None] = ContextVar("marea_live_training", default=None)
+
+
+@contextmanager
+def _live_training_access(etiqueta: str) -> Iterator[None]:
+    """Uso interno del vivo: habilita la caja para entrenar previsores en este contexto."""
+    if not live_access_granted():
+        raise ProtocolError("vivo_entrenamiento solo se concede dentro del proceso en vivo")
+    token = _LIVE_TRAINING.set(etiqueta)
+    try:
+        yield
+    finally:
+        _LIVE_TRAINING.reset(token)
+
+
+def live_training_granted() -> bool:
+    return _LIVE_TRAINING.get() is not None and live_access_granted()
+
+
+def exigir_sin_entrenamiento_vivo(que: str) -> None:
+    """Puntuación, experimentos, análisis y métricas nunca corren con ``vivo_entrenamiento``."""
+    if _LIVE_TRAINING.get() is not None:
+        raise ProtocolError(
+            f"{que}: prohibido con el permiso vivo_entrenamiento (la caja solo sirve para "
+            "entrenar previsores del vivo, nunca para puntuar ni medir)"
+        )
+
+
+def _caja_permitida() -> bool:
+    return vault_access_granted() or live_training_granted()
+
+
 def _zone_granted(acceso: str) -> bool:
-    return vault_access_granted() if acceso == "bloqueada" else live_access_granted()
+    return _caja_permitida() if acceso == "bloqueada" else live_access_granted()
 
 
 def check_range(zones: Zones, start: pd.Timestamp, end: pd.Timestamp) -> None:
     """Lanza ``VaultLocked`` si [start, end) toca la caja o el puente sin permiso."""
-    if zones.overlaps_vault(start, end) and not vault_access_granted():
+    if zones.overlaps_vault(start, end) and not _caja_permitida():
         vault = zones.vault
         raise VaultLocked(
             f"El rango [{start}, {end}) toca la caja fuerte ({vault.inicio} a {vault.fin}, "
@@ -327,7 +363,7 @@ class DataLoader:
         # 1) Bloqueo antes de tocar backend o caché.
         check_range(self.zones, start_utc, end_utc)
 
-        granted = vault_access_granted()
+        granted = _caja_permitida()  # lo leído con permiso de caja nunca se cachea
         key = (serie, start_utc, end_utc)
         if self.cache and not granted and key in self._cache:
             df = self._cache[key].copy()

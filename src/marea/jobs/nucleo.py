@@ -4,7 +4,9 @@ Dos modos:
 
 - ``vivo``: cliente simulado con la semilla SECRETA (rol ``vivo``) y series del puente y del
   vivo. Todo se lee dentro del permiso del proceso en vivo (``_live_process_access``), que
-  abre el puente pero NUNCA la caja: el histórico utilizable empieza en el puente.
+  abre el puente. La caja solo se abre con ``Modo.para_entrenar()`` (permiso
+  ``vivo_entrenamiento``, aprobado por Marco el 15/12/2026): para entrenar y alimentar
+  previsores al planificar, nunca para puntuar ni medir (``score_live`` lo prohíbe).
 - ``simulado``: ensayo sobre un día de Desarrollo con la semilla ``dev`` (sin secretos).
 
 El planificador nunca conoce el estado real del cliente en ``tau``: ERA5 (FV real) llega
@@ -20,8 +22,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from contextlib import contextmanager, nullcontext
-from dataclasses import dataclass
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
 import numpy as np
@@ -30,7 +32,7 @@ import pandas as pd
 from marea.backtest.datos import COLUMNAS, FuenteDatos
 from marea.banco import Banco
 from marea.config import TZ_LOCAL
-from marea.data.loader import DataLoader, _live_process_access
+from marea.data.loader import DataLoader, _live_process_access, _live_training_access
 from marea.errors import ProtocolError
 from marea.forecast.base import Contexto
 from marea.jobs import horario
@@ -54,10 +56,19 @@ class TarifaNoVigente(ProtocolError):
 class Modo:
     nombre: str  # vivo | simulado
     zones: Zones
+    # Permiso vivo_entrenamiento (aprobado por Marco, 15/12/2026): leer caja y puente SOLO
+    # para entrenar y alimentar previsores. Nunca en la puntuación ni en métricas.
+    entrenamiento: bool = False
 
     def __post_init__(self) -> None:
         if self.nombre not in ("vivo", "simulado"):
             raise ValueError(f"Modo desconocido {self.nombre!r}")
+        if self.entrenamiento and self.nombre != "vivo":
+            raise ValueError("vivo_entrenamiento solo existe en modo vivo")
+
+    def para_entrenar(self) -> Modo:
+        """El mismo modo con el permiso de entrenamiento (en simulado no cambia nada)."""
+        return replace(self, entrenamiento=True) if self.nombre == "vivo" else self
 
     @property
     def semilla(self) -> str:
@@ -69,16 +80,25 @@ class Modo:
 
     @property
     def inicio(self) -> pd.Timestamp:
-        """Primer instante que el modo puede leer."""
-        z = "puente" if self.nombre == "vivo" else "pre_entrenamiento"
+        """Primer instante que el modo puede leer (con entrenamiento: toda la historia)."""
+        z = "puente" if self.nombre == "vivo" and not self.entrenamiento else "pre_entrenamiento"
         return self.zones.zonas[z].start_utc
 
     @property
     def limite(self) -> pd.Timestamp | None:
         return None if self.nombre == "vivo" else self.zones.zonas["desarrollo"].end_utc
 
+    @contextmanager
     def permiso(self):
-        return _live_process_access("vivo") if self.nombre == "vivo" else nullcontext()
+        if self.nombre != "vivo":
+            yield
+            return
+        with _live_process_access("vivo"):
+            if self.entrenamiento:
+                with _live_training_access("vivo_entrenamiento"):
+                    yield
+            else:
+                yield
 
     def comprobar_dia(self, dia: date) -> None:
         m0 = local_midnight_utc(dia)
@@ -86,7 +106,7 @@ class Modo:
             dev = self.zones.zonas["desarrollo"]
             if not (dev.inicio < dia <= dev.fin - timedelta(days=1)):
                 raise ProtocolError(f"El modo simulado solo planifica días de Desarrollo: {dia}")
-        elif m0 <= self.inicio:
+        elif m0 <= self.zones.zonas["puente"].start_utc:
             raise ProtocolError(f"El vivo no planifica días anteriores al puente: {dia}")
 
     def zona(self, dia: date) -> str:
