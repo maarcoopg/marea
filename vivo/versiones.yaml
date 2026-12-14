@@ -1,0 +1,10 @@
+# Versiones congeladas que corren en vivo (PROTOCOLO §9). Leído por `marea live diario`.
+# Cada versión = etiqueta git INMUTABLE (código + config congelados) + su configuración.
+# El proceso diario la ejecuta con el código de la etiqueta (git worktree). Sin etiqueta,
+# la versión se omite (no está congelada). La fecha de congelación es el primer día que el
+# proceso la ve (entrada `alta` en la cadena de sellos): se puntúa solo desde entonces.
+# Las líneas C y C2 corren siempre con el código vigente (son reglas fijas del banco).
+versiones:
+  - nombre: E1
+    etiqueta: vivo-E1  # crearla sobre el commit de main que se congela (tras fusionar F5)
+    config: experimentos/E1.yaml

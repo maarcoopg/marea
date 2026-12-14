@@ -19,7 +19,7 @@ jobs:
           cache: pip
 
       - name: Instalar
-        run: pip install -e ".[dev]"
+        run: pip install -e ".[dev,api]"
 
       - name: Ruff
         run: |

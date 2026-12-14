@@ -1,0 +1,69 @@
+name: Vivo diario (plan sellado)
+
+# Plan de D a las 14:00 (hora de España) de D-1 y sello en la rama `sellos`.
+# Cron en UTC con varias ejecuciones: cubren CET (14:00 = 13:00 UTC) y CEST (12:00 UTC) y
+# sirven de reintentos. El proceso decide si le toca con la hora local; el corte de
+# información es fijo (14:00) en todos los intentos; tras las 23:00 de D-1 ya no sella
+# (respaldo = regla C, el día cuenta igual). La hora del push la registra GitHub.
+on:
+  schedule:
+    - cron: "5 12 * * *"
+    - cron: "35 12 * * *"
+    - cron: "5 13 * * *"
+    - cron: "35 13 * * *"
+    - cron: "30 14 * * *"
+    - cron: "0 16 * * *"
+    - cron: "0 18 * * *"
+    - cron: "0 20 * * *"
+    - cron: "45 21 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Un único escritor de la rama `sellos` a la vez (diario y puntuación).
+concurrency:
+  group: marea-vivo
+  cancel-in-progress: false
+
+jobs:
+  diario:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      MAREA_SEMILLA_SECRETA: ${{ secrets.MAREA_SEMILLA_SECRETA }}
+      MAREA_ESIOS_TOKEN: ${{ secrets.MAREA_ESIOS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # etiquetas de las versiones congeladas (git worktree)
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Instalar
+        run: pip install -e .
+
+      - name: Estado del vivo (rama sellos)
+        run: bash .github/scripts/estado-sellos.sh _estado
+
+      - name: Datos (caché de Actions; OMIE no va al repositorio)
+        uses: actions/cache@v4
+        with:
+          path: data
+          key: marea-datos-vivo-${{ github.run_id }}
+          restore-keys: marea-datos-vivo-
+
+      - name: Perfil de consumo (si la caché no lo trae)
+        run: |
+          if [ ! -f data/perfiles/perfil_consumo.parquet ]; then
+            marea data fetch consumo && rm -rf data/raw/kit data/raw/goiener
+          fi
+
+      - name: Plan y sello
+        run: marea live diario --estado _estado --publicar
+
+      - name: Verificar sellos
+        run: marea live verificar --estado _estado
