@@ -1,5 +1,7 @@
 """Apertura de la caja: requisitos, presupuesto de una apertura y registro."""
 
+import json
+
 import pandas as pd
 import pytest
 from typer.testing import CliRunner
@@ -60,22 +62,63 @@ def test_presupuesto_una_apertura(ctx):
         vault.execute_opening(ctx, frase=FRASE, sin_ancla=True)
 
 
-def test_un_fallo_tambien_cuenta(ctx, monkeypatch):
-    def roto(_):
-        raise RuntimeError("evaluador roto")
+def test_fallo_tecnico_no_consume_y_se_reintenta(ctx, monkeypatch):
+    """Solo apertura_resultado consume la apertura; un fallo sin informe se reintenta."""
+    secreto = "valor-secreto-1234.5678"
 
-    monkeypatch.setitem(vault.EVALUADORES, "prueba", roto)
+    llamadas = {"n": 0}
+
+    def falla_una_vez(c):  # el mismo evaluador en los dos intentos (misma huella)
+        llamadas["n"] += 1
+        if llamadas["n"] == 1:
+            raise RuntimeError(f"evaluador roto con {secreto}")
+        return vault.evaluador_prueba(c)
+
+    monkeypatch.setitem(vault.EVALUADORES, "prueba", falla_una_vez)
     _request(ctx)
     commit_all(ctx.repo, "solicitud")
-    with pytest.raises(RuntimeError):
+    with pytest.raises(ProtocolError) as info:
         vault.execute_opening(ctx, frase=FRASE, sin_ancla=True)
-    tipos = [e["tipo"] for e in ctx.registry.vault_log.entries()]
-    assert tipos[-1] == "apertura_fallida"
+    # Nada del mensaje original se muestra ni se registra (podría llevar valores).
+    assert secreto not in str(info.value)
+    assert info.value.__cause__ is None and info.value.__suppress_context__
+    fallo = ctx.registry.vault_log.entries()[-1]
+    assert fallo["tipo"] == "apertura_fallida"
+    assert set(fallo["datos"]) == {"solicitud", "intento", "error_tipo", "ubicacion"}
+    assert fallo["datos"]["error_tipo"] == "RuntimeError"
+    assert secreto not in json.dumps(fallo)
+    assert ctx.registry.vault_openings() == 0
+    with pytest.raises(VaultBudgetExhausted):  # la apertura sigue reservada a esta solicitud
+        _request(ctx, candidato="cand-v1")
     commit_all(ctx.repo, "fallo")
-    with pytest.raises(VaultBudgetExhausted):  # reintento: sin presupuesto
+    # Reintento de la MISMA solicitud con el mismo evaluador: produce el informe.
+    out = vault.execute_opening(ctx, frase=FRASE, sin_ancla=True)
+    assert out["tipo"] == "apertura_resultado"
+    tipos = [e["tipo"] for e in ctx.registry.vault_log.entries()]
+    assert tipos == [
+        "apertura_solicitada",
+        "apertura_iniciada",
+        "apertura_fallida",
+        "apertura_iniciada",
+        "apertura_resultado",
+    ]
+    iniciadas = [e for e in ctx.registry.vault_log.entries() if e["tipo"] == "apertura_iniciada"]
+    assert [e["datos"]["intento"] for e in iniciadas] == [1, 2]
+    assert ctx.registry.vault_openings() == 1
+    commit_all(ctx.repo, "resultado")
+    with pytest.raises(VaultBudgetExhausted):
         vault.execute_opening(ctx, frase=FRASE, sin_ancla=True)
     with pytest.raises(VaultBudgetExhausted):
         _request(ctx)
+
+
+def test_evaluador_cambiado_no_se_ejecuta(ctx, monkeypatch):
+    _request(ctx)
+    commit_all(ctx.repo, "solicitud")
+    monkeypatch.setattr(vault, "huella_evaluador", lambda nombre: "0" * 64)
+    with pytest.raises(ProtocolError, match="evaluador ha cambiado"):
+        vault.execute_opening(ctx, frase=FRASE, sin_ancla=True)
+    assert "apertura_iniciada" not in [e["tipo"] for e in ctx.registry.vault_log.entries()]
 
 
 def test_la_solicitud_ya_consume_presupuesto(ctx):

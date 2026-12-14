@@ -93,7 +93,7 @@ La caja fuerte contiene 2026-01-01 a 2026-12-13. Su acceso está bloqueado por c
 
 - **Bloqueo en el cargador de datos.** Cualquier petición cuyo rango toque la caja lanza un error de acceso, sea por fechas, por rangos que cruzan el límite o por cachés. Las pruebas intentan saltarse el bloqueo de varias formas.
 - **Zonas bloqueadas.** El archivo de zonas tiene su hash en `zones.lock`. `marea zones verify` comprueba que coincide. Cambiarlo exige una entrada explícita en el registro.
-- **Presupuesto.** Una sola apertura. El registro muestra las aperturas usadas (`marea vault status`).
+- **Presupuesto.** Una sola apertura. Solo la consume un resultado (`apertura_resultado`): la solicitud la reserva para su candidato y no se admite otra. El registro muestra las aperturas usadas (`marea vault status`).
 - **Apertura en dos pasos.** Con `marea vault open --candidato <etiqueta-git> --evaluador caja_v1 --motivo "..."`:
   1. La primera llamada registra la solicitud. El candidato debe estar congelado con una etiqueta git inmutable.
   2. Tras confirmar la solicitud en git y publicarla, la segunda llamada pide la frase de paso y ejecuta el evaluador.
@@ -123,7 +123,12 @@ Esta sección se escribió el 14/12/2026, antes de abrir la caja. Fija qué se e
 - Corren las líneas A, B, C, C2, E y D. C\* es la más barata de C y C2 en el total de la caja, igual que en Desarrollo.
 - **Cliente de la caja.** El consumo base y la flota usan la semilla secreta del rol `caja`, que solo existe dentro de la apertura (`MAREA_SEMILLA_SECRETA`). El consumo se genera en memoria para todo el histórico (desde 2021) y se sirve con el nombre de la serie de consumo, así que el candidato ve un único cliente coherente. No se guarda.
 - **Modelos en memoria.** Los modelos se reentrenan en memoria con días de la caja anteriores a cada decisión. No se escribe ningún artefacto ni manifiesto de la caja.
-- **Guarda de entrenamiento.** La guarda de procedencia de las etiquetas congeladas no contemplaba entrenar con la caja dentro de una apertura y habría detenido la evaluación en febrero. Si el código del candidato no lo contempla, el subproceso instala ese permiso. Solo vale dentro de la apertura y nunca más allá del fin de la caja. Se declara en el campo `parches` del informe. No cambia ningún cálculo del modelo.
+- **Guarda de entrenamiento.** La guarda de procedencia de las etiquetas congeladas no contemplaba entrenar con la caja dentro de una apertura y habría detenido la evaluación en febrero. El subproceso calcula el hash de la guarda del candidato:
+  - si es el de las etiquetas (`22f78f81…`), instala un adaptador de hash fijo (`61605428…`);
+  - si es el de la guarda vigente, no instala nada;
+  - si es otro, falla, y lo hace ya en la precomprobación.
+
+  El adaptador solo cambia el **permiso** de rango: modelos en memoria, dentro de la apertura y nunca más allá del fin de la caja. En cualquier otro caso delega en la guarda original. Se declara en `parches` con los dos hashes. Una prueba con una caja sintética comprueba que los costes, los respaldos y los reentrenamientos son idénticos con el adaptador, con la guarda vigente y sin ninguna guarda.
 
 **Qué se publica.** El informe se registra en `vault_log.jsonl`, se guarda en `reports/caja/<candidato>/informe.json` y contiene:
 
@@ -150,10 +155,26 @@ Esta sección se escribió el 14/12/2026, antes de abrir la caja. Fija qué se e
 4. La fracción capturada, el desglose mensual y los días peores son descriptivos. No se usan para reinterpretar el resultado principal ni para elegir otro modelo.
 5. El cliente es hipotético y simulado. Los modelos del vivo ya entrenaron con 2026 (§8); el candidato evaluado aquí no.
 
+**Fallos técnicos y reintentos (pre-registro).**
+
+- La apertura se consume solo cuando el evaluador produce el informe (`apertura_resultado`).
+- Si la evaluación falla por un error técnico **sin** producir informe, `apertura_fallida` registra solo el tipo de excepción y su ubicación (`archivo:función:línea`). Nunca registra el mensaje ni la representación del error, porque podrían llevar valores de la caja. No se muestra nada más.
+- La misma solicitud se puede reintentar: mismo candidato, commit, árbol y evaluador, y mismo hash del código del evaluador (`evaluador_sha256`: `caja.py`, `caja_runner.py` y `stats.py`, registrado en la solicitud). Si ese código cambia, la solicitud ya no se puede ejecutar.
+- Cada intento queda en `vault_log.jsonl` (`apertura_iniciada` con su número de intento y, si falla, `apertura_fallida`).
+- El evaluador prepara `dias.parquet` e `informe.json` en una carpeta de trabajo y los publica al final con un solo cambio de nombre. Un fallo no deja restos.
+
 **Datos incompletos: política fijada antes de abrir.**
 
 - La evaluación exige la verdad completa de **todos** los días de la caja. Esto incluye precio OMIE en cuartos y meteorología observada ERA5 hora a hora. También exige las previsiones meteorológicas que usa el candidato.
-- La comprobación la hace `caja.precomprobar` y solo lee metadatos (la columna de instantes, nunca valores). Comprueba además el secreto de la semilla, el perfil de consumo y que el código congelado importa y valida su configuración.
+- La comprobación la hace `caja.precomprobar`. Solo devuelve **pasa o falla** por fuente y el nombre de la comprobación que falla, nunca valores ni recuentos de valores. Comprueba, para cada fuente requerida:
+  - cobertura de instantes día a día (metadatos);
+  - columnas requeridas en todo el histórico desde 2021: las que leen el simulador, pvlib, la temperatura y los previsores, incluida la temperatura que usa el consumo LightGBM;
+  - ausencia de nulos y NaN en esas columnas dentro de la caja;
+  - alineación con la rejilla (cuartos en OMIE, horas en meteorología) y resolución de 15 minutos en OMIE;
+  - disponibilidad en cada tau: el precio de D a las 14:00 de D−1 y las previsiones de D y D+1 (horizontes 1 y 2).
+- Comprueba además el perfil de consumo (rejilla completa tipo de día × mes × cuarto y valores válidos), el secreto de la semilla y que se puede escribir en `reports/caja/`. Crea el worktree del candidato y verifica su árbol. Por último, comprueba que el código congelado importa, valida su configuración y tiene una guarda conocida.
+- Con datos de Desarrollo de 2025, las comprobaciones pasan todas salvo la de resolución de OMIE, que era horario hasta octubre de 2025.
+- Las previsiones que **solo** hacen de respaldo (ICON-EU de Zaragoza en E7) rellenan únicamente los huecos de la principal. Como la principal debe estar completa y disponible en cada tau, sus valores no llegan a usarse. Para ellas solo bloquean las columnas ausentes; el resto de fallos se anota como aviso en la precomprobación. A 14/12/2026, la comprobación de ICON-EU en la caja falla por nulos o NaN: es un aviso y no bloquea.
 - Corre en el paso 1 **antes** de registrar la solicitud: si falla, no se consume la apertura.
 - Vuelve a correr en el paso 2 **antes** de `apertura_iniciada`: si falla, la solicitud queda pendiente y se puede reintentar.
 - No se evalúa nunca una caja recortada.
@@ -165,6 +186,11 @@ Esta sección se escribió el 14/12/2026, antes de abrir la caja. Fija qué se e
 
 - **Tramo 2024-03-07 a 2024-04-15**, mismo día de inicio que EXP-0008: las seis líneas coinciden exactamente en los 40 días (diferencia máxima 0,00 EUR/día; tolerancia 0,01).
 - **Tramo 2025-11-01 a 2025-12-31**, comparando diciembre: C, C2, E y D coinciden exactamente. A y B difieren cada día, con una diferencia media de −0,02 y −0,06 EUR/día. Son termostatos con histéresis sin otra regla que los resincronice, y su fase depende del día de inicio de la simulación. Por eso una ejecución que empieza en otra fecha no reproduce sus días uno a uno. No afecta a C\*, D ni E.
+- **Tramo completo 2025-01-01 a 2025-12-13** (347 días, la longitud de la caja), con el adaptador de la guarda instalado:
+  - Comparando desde el 2 de enero, C, C2 y E coinciden exactamente en 346 días.
+  - D coincide en 345 de los 346 días. Hay un único día fuera de tolerancia, con 0,09 EUR de diferencia (−0,0003 EUR/día de media). El primer día difiere en todas las líneas porque el estado inicial es distinto: EXP-0008 llegaba con el estado arrastrado desde marzo de 2024.
+  - Hubo 26 reajustes de modelo (precio y consumo, cada mes), ningún cuarto de respaldo, unos 7 minutos (424 s) y 0,49 GB de pico de memoria en el subproceso.
+  - En la caja se espera un orden de magnitud parecido. El tiempo máximo del subproceso es de 8 horas.
 
 ## 7. Congelación del banco y de las zonas
 

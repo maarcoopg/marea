@@ -21,14 +21,16 @@ Diferencias declaradas con Desarrollo (PROTOCOLO §6, «Evaluador caja_v1»):
   histórico [pre-entrenamiento, fin del tramo) y se sirve con el nombre de la serie de
   consumo, así que el candidato ve un único cliente coherente.
 - Los modelos se ajustan en memoria (no se escriben artefactos de la caja).
-- Si el código del candidato no permite entrenar en memoria con datos de la caja dentro de
-  la apertura, se instala ese permiso (``provenance.range_problems``) y se declara en
-  ``parches``. No cambia ningún cálculo del modelo: solo deja pasar la guarda.
+- Si la guarda de procedencia del candidato es la de las etiquetas (comprobado por hash),
+  se instala un adaptador de hash fijo que solo permite entrenar EN MEMORIA dentro de la
+  apertura; se declara en ``parches`` con ambos hashes. Una guarda desconocida es un error.
+  El adaptador se instala también en el ensayo sobre Desarrollo (allí no cambia nada).
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import inspect
 import json
 import sys
@@ -89,33 +91,79 @@ def consumo_rol(desde: pd.Timestamp, hasta: pd.Timestamp, rol: str, perfil=None)
 
 # --- guarda de entrenamiento en memoria dentro de la apertura --------------------------------
 
+#: Guarda de procedencia tal como está en las etiquetas congeladas (``vivo-E7``): bloquea
+#: entrenar con la caja salvo con ``vivo_entrenamiento``, también dentro de una apertura.
+GUARDA_ETIQUETAS_FUENTE = '''def range_problems(
+    inicio: object, fin: object, zones: Zones, *, entrenamiento_vivo: bool = False
+) -> list[str]:
+    """Problemas del rango de un artefacto. ``entrenamiento_vivo``: un modelo ajustado EN
+    MEMORIA por el proceso en vivo puede usar la caja si el permiso ``vivo_entrenamiento``
+    está activo (nunca un manifiesto escrito: ``write_manifest`` sigue siendo estricto)."""
+    from marea.data.loader import live_training_granted
 
-def permitir_entrenamiento_en_apertura() -> list[str]:
-    """Si la guarda del candidato no lo permite, deja entrenar EN MEMORIA dentro de la apertura.
+    try:
+        start, end = to_utc(inicio), to_utc(fin)
+    except Exception as exc:
+        return [f"rango no válido: {exc}"]
+    if end <= start:
+        return [f"rango vacío o invertido: [{start}, {end})"]
+    if zones.overlaps_vault(start, end) and not (entrenamiento_vivo and live_training_granted()):
+        return [f"el rango [{start}, {end}) toca la caja fuerte"]
+    return []
+'''
+GUARDA_ETIQUETAS_SHA256 = "22f78f81fa5f52e76f8efa75c0a63eb5ec73c5f19eeab2c460e7b83fa7165369"
+#: Guarda del código vigente: ya permite entrenar en memoria dentro de la apertura.
+GUARDA_VIGENTE_SHA256 = "a564ffb7322978cf6e6679503d8c9ee988781538ecdf4973624ecc3cca5c6ac5"
+#: Adaptador: solo cambia el PERMISO de rango (dentro de la apertura, modelos en memoria y
+#: nunca más allá del fin de la caja); en cualquier otro caso delega en la guarda original.
+ADAPTADOR_FUENTE = """def range_problems(inicio, fin, zones, *, entrenamiento_vivo=False):
+    if entrenamiento_vivo and _vault_access_granted():
+        start, end = _to_utc(inicio), _to_utc(fin)
+        if start < end and zones.overlaps_vault(start, end):
+            if end > zones.vault.end_utc:
+                return [f"el rango [{start}, {end}) pasa del fin de la caja"]
+            return []
+    return _original(inicio, fin, zones, entrenamiento_vivo=entrenamiento_vivo)
+"""
+ADAPTADOR_SHA256 = "61605428de1a2abafe14610b1ca4ae20ba101d228124ed15eff30c4294a02f6b"
 
-    Con el permiso de la apertura activo y ``entrenamiento_vivo=True`` (modelo en memoria, sin
-    manifiesto escrito), un rango que toca la caja es válido si no pasa del fin de la caja.
-    Fuera de la apertura la guarda original decide igual que siempre.
+
+def sha_fuente(texto: str) -> str:
+    return hashlib.sha256(texto.replace("\r\n", "\n").encode("utf-8")).hexdigest()
+
+
+def permitir_entrenamiento_en_apertura() -> list[dict]:
+    """Instala el adaptador si la guarda del candidato es la de las etiquetas (por hash).
+
+    Guarda vigente: nada que hacer. Guarda desconocida: error (no se adivina).
     """
     from marea.data import loader as ld
     from marea.protocol import provenance
     from marea.timeutils import to_utc
 
     original = provenance.range_problems
-    if "vault_access_granted" in inspect.getsource(original):
-        return []  # el candidato ya lo contempla
-
-    def range_problems(inicio, fin, zones, *, entrenamiento_vivo=False):
-        if entrenamiento_vivo and ld.vault_access_granted():
-            start, end = to_utc(inicio), to_utc(fin)
-            if start < end and zones.overlaps_vault(start, end):
-                if end > zones.vault.end_utc:
-                    return [f"el rango [{start}, {end}) pasa del fin de la caja"]
-                return []
-        return original(inicio, fin, zones, entrenamiento_vivo=entrenamiento_vivo)
-
-    provenance.range_problems = range_problems
-    return ["provenance.range_problems: entrenamiento en memoria permitido dentro de la apertura"]
+    if getattr(original, "_adaptador_caja", False):
+        return [original._parche]
+    sha = sha_fuente(inspect.getsource(original))
+    if sha == GUARDA_VIGENTE_SHA256:
+        return []
+    if sha != GUARDA_ETIQUETAS_SHA256 or sha_fuente(ADAPTADOR_FUENTE) != ADAPTADOR_SHA256:
+        raise RuntimeError(f"Guarda de procedencia desconocida en el candidato ({sha[:12]})")
+    ns = {
+        "_vault_access_granted": ld.vault_access_granted,
+        "_to_utc": to_utc,
+        "_original": original,
+    }
+    exec(ADAPTADOR_FUENTE, ns)  # fuente fija con hash comprobado
+    adaptador = ns["range_problems"]
+    parche = {
+        "objetivo": "marea.protocol.provenance.range_problems",
+        "original_sha256": sha,
+        "adaptador_sha256": ADAPTADOR_SHA256,
+    }
+    adaptador._adaptador_caja, adaptador._parche = True, parche
+    provenance.range_problems = adaptador
+    return [parche]
 
 
 # --- tramo ----------------------------------------------------------------------------------
@@ -160,7 +208,7 @@ def ejecutar_tramo(
     zona, limite = limite_tramo(zones, desde, hasta)
     if zona == "caja" and not vault_access_granted():
         raise PermissionError("La caja solo se evalúa dentro de una apertura registrada")
-    parches = permitir_entrenamiento_en_apertura() if zona == "caja" else []
+    parches = permitir_entrenamiento_en_apertura()
     t0 = time.perf_counter()
     banco = banco or load_banco(cfg.get("cliente", "mixto"))
     r0 = zones.zonas["pre_entrenamiento"].start_utc
@@ -210,8 +258,50 @@ def ejecutar_tramo(
         "datos_sha256": fuente.huella_datos()["sha256"],
         "parches": parches,
         "segundos": {**segundos, "total": round(time.perf_counter() - t0, 1)},
+        "memoria_pico_mb": memoria_pico_mb(),
     }
     return {"dias": dias, "resumen": resumen}
+
+
+def memoria_pico_mb() -> float | None:
+    """Pico de memoria del proceso (MB): conjunto de trabajo en Windows, maxrss en Unix."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            from ctypes import wintypes
+
+            class _PMC(ctypes.Structure):
+                _fields_ = [
+                    ("cb", wintypes.DWORD),
+                    ("PageFaultCount", wintypes.DWORD),
+                    ("PeakWorkingSetSize", ctypes.c_size_t),
+                    ("WorkingSetSize", ctypes.c_size_t),
+                    ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                    ("PagefileUsage", ctypes.c_size_t),
+                    ("PeakPagefileUsage", ctypes.c_size_t),
+                ]
+
+            pmc = _PMC()
+            pmc.cb = ctypes.sizeof(_PMC)
+            k32 = ctypes.WinDLL("kernel32")
+            psapi = ctypes.WinDLL("psapi")
+            k32.GetCurrentProcess.restype = wintypes.HANDLE
+            psapi.GetProcessMemoryInfo.argtypes = [
+                wintypes.HANDLE,
+                ctypes.POINTER(_PMC),
+                wintypes.DWORD,
+            ]
+            psapi.GetProcessMemoryInfo(k32.GetCurrentProcess(), ctypes.byref(pmc), pmc.cb)
+            return round(pmc.PeakWorkingSetSize / 2**20, 1)
+        import resource
+
+        kb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        return round(kb / (2**20 if sys.platform == "darwin" else 2**10), 1)
+    except Exception:
+        return None
 
 
 # --- subproceso -------------------------------------------------------------------------------
@@ -255,7 +345,8 @@ def main(argv: list[str] | None = None) -> int:
         from marea.protocol import provenance
 
         inspect.getsource(provenance.range_problems)
-        print(json.dumps({"origen": origen, "config": cfg.get("nombre")}))
+        parches = permitir_entrenamiento_en_apertura()  # guarda conocida por hash
+        print(json.dumps({"origen": origen, "config": cfg.get("nombre"), "parches": parches}))
         return 0
 
     zones = load_zones()

@@ -380,7 +380,7 @@ def vault_open(
             )
             typer.echo(
                 f"Apertura {entry['datos']['numero']}/{VAULT_BUDGET} solicitada "
-                f"({entry['hash'][:12]}). Presupuesto consumido.\n"
+                f"({entry['hash'][:12]}). Apertura reservada (solo un resultado la consume).\n"
                 "Commitea registry/ y haz push; después repite este comando para ejecutarla."
             )
             return
@@ -418,6 +418,9 @@ def vault_ensayo(
     desde: Annotated[str, typer.Option(help="Inicio del tramo (Desarrollo).")] = "2024-03-07",
     hasta: Annotated[str, typer.Option(help="Fin del tramo (Desarrollo).")] = "2024-04-15",
     comparar_desde: Annotated[str, typer.Option(help="Primer día comparado.")] = "2024-03-07",
+    lineas: Annotated[str, typer.Option(help="Líneas comparadas, separadas por comas.")] = (
+        "A,B,C,C2,E,D"
+    ),
 ) -> None:
     """Ensaya caja_v1 sobre Desarrollo (mismo código) y compara con un experimento registrado.
 
@@ -437,6 +440,7 @@ def vault_ensayo(
             hasta=date.fromisoformat(hasta),
             comparar_desde=date.fromisoformat(comparar_desde),
             informes=ctx.obj.informes,
+            lineas=tuple(x.strip() for x in lineas.split(",") if x.strip()),
         )
     except ProtocolError as exc:
         raise _fail(exc) from exc

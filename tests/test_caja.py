@@ -6,14 +6,19 @@ Nunca se usa la caja real: la ejecución corre sobre una caja SINTÉTICA (zonas 
 
 from __future__ import annotations
 
+import importlib.util
+import inspect
 import itertools
+import re
+import subprocess
 from datetime import date
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from marea.data.loader import MemoryBackend, _isolated_vault_access, live_training_granted
+from marea.data.loader import MemoryBackend, _isolated_vault_access
 from marea.errors import ProtocolError
 from marea.protocol import caja, caja_runner, provenance, stats, vault
 from marea.protocol.zones import load_zones
@@ -23,6 +28,8 @@ from tests.conftest import commit_all
 from tests.test_forecast import PUNTOS, meteo_prevista
 from tests.test_vault_open import _request
 from tests.test_vault_open import ctx as ctx
+
+_GUARDA_VIGENTE = provenance.range_problems
 
 ZONAS_SINTETICAS = """\
 version: zonas-prueba
@@ -205,14 +212,68 @@ def test_rango_en_memoria_dentro_de_la_apertura():
         assert provenance.range_problems(*fuera, zones, entrenamiento_vivo=True)
 
 
-def _guarda_antigua(inicio, fin, zones, *, entrenamiento_vivo=False):
-    """La guarda tal como está en las etiquetas congeladas (sin el permiso de la apertura)."""
-    start, end = to_utc(inicio), to_utc(fin)
-    if end <= start:
-        return ["rango vacío"]
-    if zones.overlaps_vault(start, end) and not (entrenamiento_vivo and live_training_granted()):
-        return ["toca la caja fuerte"]
-    return []
+def _guarda_etiquetas(tmp_path):
+    """La guarda de las etiquetas, cargada desde un archivo (``inspect.getsource`` funciona)."""
+    mod_path = tmp_path / "guarda_etiquetas.py"
+    cabecera = "from marea.protocol.zones import Zones\nfrom marea.timeutils import to_utc\n\n\n"
+    mod_path.write_text(cabecera + caja_runner.GUARDA_ETIQUETAS_FUENTE, encoding="utf-8")
+    spec = importlib.util.spec_from_file_location("guarda_etiquetas", mod_path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.range_problems
+
+
+def test_hashes_fijos_de_la_guarda():
+    assert caja_runner.sha_fuente(caja_runner.GUARDA_ETIQUETAS_FUENTE) == (
+        caja_runner.GUARDA_ETIQUETAS_SHA256
+    )
+    assert caja_runner.sha_fuente(caja_runner.ADAPTADOR_FUENTE) == caja_runner.ADAPTADOR_SHA256
+    vigente = inspect.getsource(provenance.range_problems)
+    assert caja_runner.sha_fuente(vigente) == caja_runner.GUARDA_VIGENTE_SHA256
+    raiz = Path(caja_runner.__file__).resolve().parents[3]
+    proc = subprocess.run(
+        ["git", "-C", str(raiz), "show", "vivo-E7:src/marea/protocol/provenance.py"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    if proc.returncode != 0:
+        pytest.skip("sin la etiqueta vivo-E7 en este clon")
+    src = proc.stdout.replace("\r\n", "\n")
+    fuente = src[src.index("def range_problems(") : src.index("\n\n\ndef write_manifest")] + "\n"
+    assert caja_runner.sha_fuente(fuente) == caja_runner.GUARDA_ETIQUETAS_SHA256
+
+
+def test_adaptador_solo_con_la_guarda_conocida(tmp_path, monkeypatch):
+    monkeypatch.setattr(provenance, "range_problems", _guarda_etiquetas(tmp_path))
+    parches = caja_runner.permitir_entrenamiento_en_apertura()
+    assert parches == [
+        {
+            "objetivo": "marea.protocol.provenance.range_problems",
+            "original_sha256": caja_runner.GUARDA_ETIQUETAS_SHA256,
+            "adaptador_sha256": caja_runner.ADAPTADOR_SHA256,
+        }
+    ]
+    assert caja_runner.permitir_entrenamiento_en_apertura() == parches  # idempotente
+    zones = load_zones()
+    v = zones.vault
+    dentro = (v.start_utc - pd.Timedelta(days=30), v.start_utc + pd.Timedelta(days=30))
+    fuera = (v.end_utc - pd.Timedelta(days=3), v.end_utc + pd.Timedelta(days=1))
+    assert provenance.range_problems(*dentro, zones, entrenamiento_vivo=True)  # sin apertura
+    with _isolated_vault_access("prueba"):
+        assert provenance.range_problems(*dentro, zones, entrenamiento_vivo=True) == []
+        assert provenance.range_problems(*dentro, zones)  # manifiesto escrito: nunca
+        assert provenance.range_problems(*fuera, zones, entrenamiento_vivo=True)
+
+
+def test_guarda_desconocida_es_error(monkeypatch):
+    monkeypatch.setattr(provenance, "range_problems", lambda *a, **k: [])
+    with pytest.raises(RuntimeError, match="desconocida"):
+        caja_runner.permitir_entrenamiento_en_apertura()
+
+
+def test_guarda_vigente_no_necesita_parche():
+    assert caja_runner.permitir_entrenamiento_en_apertura() == []
 
 
 # --- ejecución sobre una caja sintética -----------------------------------------------------------
@@ -258,20 +319,37 @@ def test_tramo_no_puede_cruzar_zonas(sintetica):
         _tramo(sintetica, date(2024, 3, 20), date(2024, 3, 27), "dev")
 
 
-def test_caja_sintetica_completa(sintetica, monkeypatch):
-    """Toda la caja sintética con la semilla caja, la guarda antigua parcheada y DST incluido."""
+def _caja_completa(sintetica, monkeypatch):
     monkeypatch.setenv("MAREA_SEMILLA_SECRETA", "secreto-de-pruebas")
-    monkeypatch.setattr(provenance, "range_problems", _guarda_antigua)
     with _isolated_vault_access("prueba"):
-        out = _tramo(sintetica, date(2024, 3, 25), date(2024, 4, 3), "caja")
+        return _tramo(sintetica, date(2024, 3, 25), date(2024, 4, 3), "caja")
+
+
+def test_caja_sintetica_completa(sintetica, monkeypatch, tmp_path):
+    """Toda la caja sintética con la semilla caja, la guarda de las etiquetas y DST incluido."""
+    monkeypatch.setattr(provenance, "range_problems", _guarda_etiquetas(tmp_path))
+    out = _caja_completa(sintetica, monkeypatch)
     dias, r = out["dias"], out["resumen"]
     assert len(dias) == 10 and list(dias.columns) == ["dia", *caja_runner.LINEAS]
     assert not dias.isna().any().any()
     assert r["zona"] == "caja" and r["rol_cliente"] == "caja"
-    assert r["parches"]  # la guarda antigua se parcheó
+    assert r["parches"][0]["original_sha256"] == caja_runner.GUARDA_ETIQUETAS_SHA256
     assert r["ajustes_modelo"] > 0  # hubo reentrenamientos con días de la caja
     assert set(r["coste_total_con_liquidacion_eur"]) == set(caja_runner.LINEAS)
     caja.informe(dias)  # las cifras se calculan sin error
+
+    # Equivalencia: el adaptador solo cambia el permiso de rango. Mismos costes (y, por tanto,
+    # mismas previsiones y planes) que con la guarda vigente y que SIN ninguna guarda.
+    monkeypatch.setattr(provenance, "range_problems", inspect.unwrap(_GUARDA_VIGENTE))
+    vigente = _caja_completa(sintetica, monkeypatch)
+    assert vigente["resumen"]["parches"] == []
+    monkeypatch.setattr(provenance, "range_problems", lambda *a, **k: [])
+    monkeypatch.setattr(caja_runner, "permitir_entrenamiento_en_apertura", lambda: [])
+    sin_guarda = _caja_completa(sintetica, monkeypatch)
+    for otro in (vigente, sin_guarda):
+        pd.testing.assert_frame_equal(otro["dias"], dias)
+        assert otro["resumen"]["respaldos"] == r["respaldos"]
+        assert otro["resumen"]["ajustes_modelo"] == r["ajustes_modelo"]
 
 
 def test_consumo_generado_igual_que_el_guardado(sintetica):
@@ -285,3 +363,105 @@ def test_consumo_generado_igual_que_el_guardado(sintetica):
     pd.testing.assert_frame_equal(por_anios.reset_index(drop=True), entero)
     with pytest.raises(ProtocolError):  # la semilla caja solo dentro de la apertura
         caja_runner.consumo_rol(r0, r1, "caja", perfil)
+
+
+# --- auditoría de fuentes (pasa/falla, sin cifras) -------------------------------------------
+
+INI, FIN = local_midnight_utc(date(2026, 3, 1)), local_midnight_utc(date(2026, 3, 11))
+
+
+def _prevision_prueba(root, *, rompe: str | None = None) -> None:
+    """Previsión de PRUEBA en el almacén temporal (marzo de 2026, plazos 1-3)."""
+    h = pd.date_range(INI - pd.Timedelta(days=3), FIN, freq="1h", inclusive="left")
+    partes = []
+    for n in (1, 2, 3):
+        df = pd.DataFrame({"ts_utc": h, "plazo_dias": n})
+        for c in caja.COLUMNAS_PREVISION[:-1]:
+            df[c] = 1.0
+        emision = (h + pd.Timedelta("1h")).floor("6h") - pd.Timedelta(days=n)
+        df["available_at"] = emision + pd.Timedelta(hours=14)
+        partes.append(df)
+    df = pd.concat(partes, ignore_index=True)
+    if rompe == "nan":
+        df.loc[500, "temperature_2m"] = np.nan
+    elif rompe == "rejilla":
+        df.loc[500, "ts_utc"] += pd.Timedelta("7min")
+    elif rompe == "tarde":
+        df.loc[df["ts_utc"] == INI + pd.Timedelta(days=4, hours=10), "available_at"] += (
+            pd.Timedelta(days=5)
+        )
+    elif rompe == "columna":
+        df = df.drop(columns="wind_speed_100m")
+    carpeta = root / "vault" / "meteo_prev__ecmwf_ifs025__zaragoza"
+    carpeta.mkdir(parents=True)
+    mes = df["ts_utc"].dt.tz_convert("Europe/Madrid").dt.strftime("%Y-%m")
+    for m, sub in df.groupby(mes):
+        sub.to_parquet(carpeta / f"{m}.parquet", index=False)
+
+
+@pytest.mark.parametrize(
+    ("rompe", "esperado"),
+    [
+        (None, []),
+        ("nan", ["nulos o NaN en columnas requeridas"]),
+        ("rejilla", ["instantes fuera de la rejilla"]),
+        ("tarde", ["no disponible a tiempo en el horizonte 1"]),
+        ("columna", ["columnas requeridas ausentes"]),
+    ],
+)
+def test_auditoria_de_previsiones(tmp_path, rompe, esperado):
+    _prevision_prueba(tmp_path, rompe=rompe)
+    fallos = caja.auditar_serie(
+        "meteo_prev__ecmwf_ifs025__zaragoza",
+        60,
+        inicio=INI,
+        fin=FIN,
+        historia=INI - pd.Timedelta(days=3),
+        root=tmp_path,
+    )
+    if rompe in ("tarde", "rejilla"):  # el instante movido o tardío afecta también al h2
+        assert esperado[0] in fallos
+    else:
+        assert fallos == esperado
+    assert not any(ch.isdigit() for f in fallos for ch in re.sub(r"horizonte \d", "", f))
+
+
+def test_auditoria_de_precio_exige_cuartos_y_publicacion(tmp_path):
+    q = pd.date_range(INI, FIN, freq="15min", inclusive="left")
+    dia = pd.DatetimeIndex(q).tz_convert("Europe/Madrid").normalize()
+    publicado = (dia - pd.Timedelta(days=1) + pd.Timedelta(hours=13)).tz_convert("UTC")
+    df = pd.DataFrame(
+        {"ts_utc": q, "available_at": publicado, "precio_es": 50.0, "resolucion_min": 15}
+    )
+    carpeta = tmp_path / "vault" / "omie_precio"
+    carpeta.mkdir(parents=True)
+    df.to_parquet(carpeta / "2026-03.parquet", index=False)
+    kw = {"inicio": INI, "fin": FIN, "historia": INI, "root": tmp_path}
+    assert caja.auditar_serie("omie_precio", 15, **kw) == []
+    df.loc[10, "resolucion_min"] = 60
+    df.loc[20, "available_at"] += pd.Timedelta(days=2)
+    df.to_parquet(carpeta / "2026-03.parquet", index=False)
+    assert caja.auditar_serie("omie_precio", 15, **kw) == [
+        "resolución distinta de 15 min",
+        "no disponible a tiempo en el horizonte 1",
+    ]
+
+
+def test_validar_perfil(tmp_path, sintetica):
+    _, _, perfil = sintetica
+    path = tmp_path / "perfil.parquet"
+    perfil.to_parquet(path)
+    assert caja.validar_perfil(path) == []
+    perfil.drop(index=5).to_parquet(path)
+    assert caja.validar_perfil(path) == [
+        "perfil sin la rejilla completa (tipo de día x mes x cuarto)"
+    ]
+    roto = perfil.copy()
+    roto.loc[3, "pu"] = np.nan
+    roto.to_parquet(path)
+    assert caja.validar_perfil(path) == ["perfil con valores no válidos"]
+    assert caja.validar_perfil(tmp_path / "no-existe.parquet") == ["falta el perfil de consumo"]
+
+
+def test_series_respaldo_e7():
+    assert caja.series_respaldo(CFG) == {"meteo_prev__icon_eu__zaragoza"}

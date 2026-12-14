@@ -6,14 +6,18 @@ Qué hace, en orden (todo fijado antes de abrir, nada se elige a la vista del re
    solicitud y otra vez en el paso 2 antes de ``apertura_iniciada``, así que un fallo aquí
    nunca consume la apertura): configuración del candidato en ``vivo/versiones.yaml`` y en
    su etiqueta, secreto de la semilla ``caja``, perfil de consumo, cobertura COMPLETA de la
-   verdad y de las previsiones meteorológicas de todos los días de la caja (solo metadatos:
-   ``loader.cobertura`` lee la columna ``ts_utc``, nunca valores) y que el código congelado
-   del candidato importa y valida su configuración (subproceso ``--comprobar``).
+   verdad y de las previsiones de todos los días de la caja, y ``auditar_serie`` (columnas,
+   nulos/NaN, rejilla, disponibilidad en cada tau: SOLO pasa/falla, nunca valores ni
+   recuentos), escritura en ``reports/caja`` y que el código congelado importa, valida su
+   configuración y tiene una guarda conocida por hash (subproceso ``--comprobar``).
 2. **Ejecución** (``evaluador_caja_v1``, dentro de ``_isolated_vault_access``): ``git
    worktree`` del commit del candidato, comprobación de su árbol y subproceso con el código
    CONGELADO (``caja_runner``): líneas A, B, C, C2, E y D día a día sobre toda la caja.
 3. **Informe** (``informe``): cifras pre-registradas, agregadas; ``dias.parquet`` se guarda
    en ``reports/caja/<candidato>/`` y su sha256 entra en el informe.
+
+Un fallo técnico sin informe no consume la apertura: ``vault.execute_opening`` registra solo
+el tipo y la ubicación del error y la misma solicitud puede reintentarse.
 
 ``reproducir_desarrollo`` ejecuta EXACTAMENTE el mismo camino (worktree + subproceso +
 consumo generado) sobre un tramo de Desarrollo y lo compara con los costes diarios
@@ -35,17 +39,31 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import yaml
 
 from marea.config import DATA_ROOT, PROJECT_ROOT, REPORTS_DIR
-from marea.data.loader import _VAULT_GRANT, cobertura, exigir_sin_entrenamiento_vivo
+from marea.data.loader import (
+    _VAULT_GRANT,
+    LIBRE_DIR,
+    RESTRINGIDO_DIR,
+    _partitions,
+    cobertura,
+    exigir_sin_entrenamiento_vivo,
+)
 from marea.errors import ProtocolError
 from marea.protocol import caja_runner, gitutil, provenance
+from marea.protocol.registry import canonical
 from marea.protocol.stats import ParametrosPromocion, intervalo
 from marea.protocol.zones import ZONES_PATH, Zones, file_hash, load_zones
 
 NOMBRE = "caja_v1"
+#: Código que fija la huella del evaluador en la solicitud (``vault.huella_evaluador``): si
+#: cambia, una solicitud pendiente ya no puede ejecutarse ni reintentarse.
+ARCHIVOS_EVALUADOR = tuple(
+    str(Path(__file__).with_name(n)) for n in ("caja.py", "caja_runner.py", "stats.py")
+)
 VERSIONES = Path("vivo") / "versiones.yaml"
 PERFIL = Path("perfiles") / "perfil_consumo.parquet"
 SECRETO = "MAREA_SEMILLA_SECRETA"
@@ -54,6 +72,23 @@ TOLERANCIA_EUR_DIA = 0.01  # la misma que ``exp verify``
 #: Verdad del simulador (paso nominal en minutos). El consumo se genera en la apertura.
 SERIES_VERDAD = {"omie_precio": 15, "meteo_real__zaragoza": 60}
 PASO_PREVISION_MIN = 60
+#: Columnas que leen el simulador (FV con pvlib, temperatura) y los previsores de E7.
+COLUMNAS_METEO = (
+    "shortwave_radiation",
+    "direct_normal_irradiance",
+    "diffuse_radiation",
+    "temperature_2m",
+    "wind_speed_10m",
+)
+COLUMNAS = {
+    "omie_precio": ("precio_es", "resolucion_min"),
+    "meteo_real__zaragoza": COLUMNAS_METEO,
+}
+COLUMNAS_PREVISION = (*COLUMNAS_METEO, "wind_speed_100m", "plazo_dias")
+#: Horizontes en los que cada fuente debe estar disponible en tau (14:00 de D-1): el precio
+#: de D (horizonte 1) y las previsiones de D y D+1 (horizontes 1 y 2). La verdad ERA5 no.
+HORIZONTES = {"omie_precio": (1,), "meteo_real__zaragoza": ()}
+COLUMNAS_PERFIL = ("tipo_dia", "mes", "cuarto", "pu")
 AVISO = (
     "Cliente HIPOTÉTICO y SIMULADO. Evidencia confirmatoria de la caja fuerte "
     "(2026-01-01 a 2026-12-13), una sola apertura."
@@ -127,6 +162,25 @@ def series_requeridas(cfg: dict) -> dict[str, int]:
     return out
 
 
+def series_respaldo(cfg: dict) -> set[str]:
+    """Previsiones que SOLO hacen de respaldo: sus valores solo rellenan huecos de la
+    principal, que debe estar completa y disponible en cada tau. Para ellas solo bloquean las
+    columnas ausentes; el resto es aviso."""
+    from marea.forecast.meteo import SERIE_PRINCIPAL, SERIE_RESPALDO
+
+    principales, respaldos = {SERIE_PRINCIPAL}, {SERIE_RESPALDO}
+    for var, spec in (cfg.get("previsores") or {}).items():
+        spec = spec or {}
+        if spec.get("serie"):
+            principales.add(spec["serie"])
+        if spec.get("respaldo"):
+            respaldos.add(spec["respaldo"])
+        if var == "precio" and spec.get("tipo") == "lgbm":
+            puntos = spec.get("puntos", ("zaragoza", "madrid", "sevilla", "badajoz"))
+            principales.update(f"meteo_prev__ecmwf_ifs025__{p}" for p in puntos)
+    return respaldos - principales
+
+
 # --- cobertura (solo metadatos) --------------------------------------------------------------
 
 
@@ -149,6 +203,97 @@ def cobertura_caja(zones: Zones, series: dict[str, int], root: Path | None = Non
     return out
 
 
+def _archivos(root: Path, serie: str, inicio: pd.Timestamp, fin: pd.Timestamp) -> list[Path]:
+    return [
+        f
+        for sub in (LIBRE_DIR, RESTRINGIDO_DIR)
+        for f in _partitions(root / sub / serie, inicio, fin)
+    ]
+
+
+def auditar_serie(
+    serie: str,
+    paso: int,
+    *,
+    inicio: pd.Timestamp,
+    fin: pd.Timestamp,
+    historia: pd.Timestamp,
+    root: Path,
+) -> list[str]:
+    """Comprobaciones internas de una fuente en [inicio, fin). Devuelve SOLO los nombres de
+    las comprobaciones que fallan: nunca valores ni recuentos.
+
+    - columnas requeridas en todas las particiones desde ``historia`` (esquema);
+    - sin nulos ni NaN en las columnas requeridas, ``ts_utc`` y ``available_at``;
+    - instantes alineados con la rejilla del paso (y resolución de 15 min en OMIE);
+    - disponibilidad en tau de cada horizonte (``HORIZONTES``; previsiones: 1 y 2; el
+      horizonte 2 no se exige al primer día, que se decide antes del tramo).
+    """
+    import pyarrow.parquet as pq
+
+    from marea.forecast.base import corte_horizonte
+
+    prevision = serie not in COLUMNAS
+    cols = list(COLUMNAS_PREVISION if prevision else COLUMNAS[serie])
+    horizontes = (1, 2) if prevision else HORIZONTES[serie]
+    fallos = []
+    if any(set(cols) - set(pq.read_schema(f).names) for f in _archivos(root, serie, historia, fin)):
+        fallos.append("columnas requeridas ausentes")
+        return fallos
+    archivos = _archivos(root, serie, inicio, fin)
+    if not archivos:
+        return ["sin datos"]
+    df = pd.concat(
+        [pd.read_parquet(f, columns=["ts_utc", "available_at", *cols]) for f in archivos],
+        ignore_index=True,
+    )
+    ts = pd.to_datetime(df["ts_utc"], utc=True)
+    df = df[(ts >= inicio) & (ts < fin)]
+    if df.isna().any().any():
+        fallos.append("nulos o NaN en columnas requeridas")
+        df = df.dropna(subset=["ts_utc", "available_at"])
+    ts = pd.to_datetime(df["ts_utc"], utc=True)
+    if ((ts.dt.minute % paso) != 0).any() or (ts.dt.second != 0).any():
+        fallos.append("instantes fuera de la rejilla")
+    if serie == "omie_precio" and (df["resolucion_min"] != 15).any():
+        fallos.append("resolución distinta de 15 min")
+    disp = df.assign(ts_utc=ts).groupby("ts_utc")["available_at"].min()
+    disp = pd.to_datetime(disp, utc=True)
+    dia = pd.DatetimeIndex(disp.index).tz_convert("Europe/Madrid").date
+    primero = inicio.tz_convert("Europe/Madrid").date()
+    for h in horizontes:
+        corte = corte_horizonte(disp.index, h).to_numpy()
+        tarde = disp.to_numpy() > corte
+        if h == 2:
+            tarde &= dia != primero
+        if tarde.any():
+            fallos.append(f"no disponible a tiempo en el horizonte {h}")
+    return fallos
+
+
+def validar_perfil(path: Path) -> list[str]:
+    """Perfil de consumo (``consumo.generar_consumo``): rejilla completa y ``pu`` válido."""
+    if not path.is_file():
+        return ["falta el perfil de consumo"]
+    perfil = pd.read_parquet(path)
+    if set(COLUMNAS_PERFIL) - set(perfil.columns):
+        return ["perfil sin las columnas requeridas"]
+    fallos = []
+    claves = perfil[["tipo_dia", "mes", "cuarto"]].drop_duplicates()
+    completo = (
+        len(claves) == len(perfil) == 3 * 12 * 96
+        and set(perfil["tipo_dia"]) == {"laborable", "sabado", "festivo"}
+        and set(perfil["mes"]) == set(range(1, 13))
+        and set(perfil["cuarto"]) == set(range(96))
+    )
+    if not completo:
+        fallos.append("perfil sin la rejilla completa (tipo de día x mes x cuarto)")
+    pu = pd.to_numeric(perfil["pu"], errors="coerce").to_numpy(dtype=float)
+    if not np.isfinite(pu).all() or (pu < 0).any():
+        fallos.append("perfil con valores no válidos")
+    return fallos
+
+
 def precomprobar(
     repo: Path,
     etiqueta: str,
@@ -166,17 +311,41 @@ def precomprobar(
     problemas = []
     if not os.environ.get(SECRETO):
         problemas.append(f"falta {SECRETO} en el entorno (semilla del cliente de la caja)")
-    if not (root / PERFIL).is_file():
-        problemas.append(f"falta el perfil de consumo {PERFIL.as_posix()}")
+    problemas += validar_perfil(root / PERFIL)
     if (REPORTS_DIR / "caja" / etiqueta).exists():
         problemas.append(f"ya existe {(REPORTS_DIR / 'caja' / etiqueta).as_posix()}")
-    cob = cobertura_caja(zones, series_requeridas(cfg), root)
+    requeridas = series_requeridas(cfg)
+    respaldo = series_respaldo(cfg)
+    cob = cobertura_caja(zones, requeridas, root)
+    fuentes, avisos = {}, []
     for serie, c in cob.items():
+        fallos = []
         if c["dias_incompletos"]:
-            problemas.append(
-                f"{serie}: {c['dias_incompletos']} días de la caja incompletos "
+            fallos.append(
+                f"{c['dias_incompletos']} días de la caja incompletos "
                 f"(primero {c['primer_incompleto']})"
             )
+        fallos += auditar_serie(
+            serie,
+            requeridas[serie],
+            inicio=zones.vault.start_utc,
+            fin=zones.vault.end_utc,
+            historia=zones.zonas["pre_entrenamiento"].start_utc,
+            root=root,
+        )
+        bloquean = [
+            f for f in fallos if serie not in respaldo or f == "columnas requeridas ausentes"
+        ]
+        problemas += [f"{serie}: {f}" for f in bloquean]
+        avisos += [f"{serie} (respaldo): {f}" for f in fallos if f not in bloquean]
+        fuentes[serie] = "falla" if bloquean else ("aviso" if fallos else "ok")
+    informes = REPORTS_DIR / "caja"
+    try:
+        informes.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=informes, prefix=".prueba-"):
+            pass
+    except OSError:
+        problemas.append(f"no se puede escribir en {informes.as_posix()}")
     if problemas:
         raise ProtocolError("La caja no puede evaluarse entera: " + "; ".join(problemas))
     if codigo:
@@ -191,6 +360,8 @@ def precomprobar(
         "config": cand.config,
         "config_sha256": cand.config_sha256,
         "cobertura": {s: c["dias"] - c["dias_incompletos"] for s, c in cob.items()},
+        "fuentes": fuentes,
+        "avisos": avisos,
         "dias_caja": next(iter(cob.values()))["dias"],
     }
 
@@ -364,49 +535,54 @@ def evaluador_caja_v1(ctx, *, repo: Path | None = None, informes: Path | None = 
     salida = informes / "caja" / ctx.candidato
     if salida.exists():
         raise ProtocolError(f"{salida} ya existe: la caja solo se evalúa una vez")
-    with tempfile.TemporaryDirectory(prefix="marea-caja-salida-") as tmp:
+    # Todo se prepara en una carpeta de trabajo y se publica al final con un solo rename: un
+    # fallo técnico no deja restos y la misma solicitud puede reintentarse.
+    salida.parent.mkdir(parents=True, exist_ok=True)
+    trabajo = Path(tempfile.mkdtemp(prefix=f".{ctx.candidato}-", dir=salida.parent))
+    try:
         dias, res, sha = correr_candidato(
-            repo, cand, desde=v.inicio, hasta=v.fin, rol="caja", salida=Path(tmp), apertura=apertura
+            repo, cand, desde=v.inicio, hasta=v.fin, rol="caja", salida=trabajo, apertura=apertura
         )
         if len(dias) != _dias_caja(zones):
-            raise ProtocolError(f"Se evaluaron {len(dias)} días, no los {_dias_caja(zones)}")
-        cifras = informe(dias)
-        salida.mkdir(parents=True)
-        shutil.copy2(Path(tmp) / "dias.parquet", salida / "dias.parquet")
-    if provenance.file_sha256(salida / "dias.parquet") != sha:
-        raise ProtocolError("dias.parquet cambió al copiarlo")
-    out = {
-        "evaluador": NOMBRE,
-        "aviso": AVISO,
-        "declaraciones": list(DECLARACIONES),
-        "candidato": {
-            "etiqueta": cand.etiqueta,
-            "commit": cand.commit,
-            "arbol": cand.arbol,
-            "config": cand.config,
-            "config_sha256": cand.config_sha256,
-        },
-        "evaluador_commit": gitutil.head_commit(repo),
-        "zonas_sha256": zonas_sha,
-        "banco_sha256": res["banco_sha256"],
-        "rango": [str(v.inicio), str(v.fin)],
-        "dias_evaluados": len(dias),
-        **cifras,
-        "coste_total_con_liquidacion_eur": {
-            k: _r(x, 2) for k, x in res["coste_total_con_liquidacion_eur"].items()
-        },
-        "respaldos": res["respaldos"],
-        "ajustes_modelo": res["ajustes_modelo"],
-        "ve_incumplida_kwh": _r(res["ve_incumplida_kwh"], 3),
-        "parches": res["parches"],
-        "datos_sha256": res["datos_sha256"],
-        "dias_parquet": salida.relative_to(informes.parent).as_posix() + "/dias.parquet",
-        "dias_sha256": sha,
-        "segundos": res["segundos"],
-    }
-    (salida / "informe.json").write_text(
-        json.dumps(out, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-    )
+            raise ProtocolError("No se evaluaron todos los días de la caja")
+        out = {
+            "evaluador": NOMBRE,
+            "aviso": AVISO,
+            "declaraciones": list(DECLARACIONES),
+            "candidato": {
+                "etiqueta": cand.etiqueta,
+                "commit": cand.commit,
+                "arbol": cand.arbol,
+                "config": cand.config,
+                "config_sha256": cand.config_sha256,
+            },
+            "evaluador_commit": gitutil.head_commit(repo),
+            "zonas_sha256": zonas_sha,
+            "banco_sha256": res["banco_sha256"],
+            "rango": [str(v.inicio), str(v.fin)],
+            "dias_evaluados": len(dias),
+            **informe(dias),
+            "coste_total_con_liquidacion_eur": {
+                k: _r(x, 2) for k, x in res["coste_total_con_liquidacion_eur"].items()
+            },
+            "respaldos": res["respaldos"],
+            "ajustes_modelo": res["ajustes_modelo"],
+            "ve_incumplida_kwh": _r(res["ve_incumplida_kwh"], 3),
+            "parches": res["parches"],
+            "datos_sha256": res["datos_sha256"],
+            "dias_parquet": salida.relative_to(informes.parent).as_posix() + "/dias.parquet",
+            "dias_sha256": sha,
+            "segundos": res["segundos"],
+            "memoria_pico_mb": res.get("memoria_pico_mb"),
+        }
+        canonical(out)  # serializable antes de publicar nada
+        (trabajo / "resumen.json").unlink()
+        (trabajo / "informe.json").write_text(
+            json.dumps(out, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        os.replace(trabajo, salida)
+    finally:
+        shutil.rmtree(trabajo, ignore_errors=True)
     return out
 
 
@@ -428,6 +604,7 @@ def reproducir_desarrollo(
     hasta: date,
     comparar_desde: date,
     informes: Path | None = None,
+    lineas: tuple[str, ...] = caja_runner.LINEAS,
 ) -> dict:
     """Mismo camino que la apertura (worktree + subproceso + consumo generado, rol ``dev``)
     sobre [desde, hasta] de Desarrollo; compara con los costes diarios registrados de
@@ -449,17 +626,25 @@ def reproducir_desarrollo(
         nuevo, res, _ = correr_candidato(
             repo, cand, desde=desde, hasta=hasta, rol="dev", salida=Path(tmp)
         )
-    return comparar_ensayo(nuevo, viejo, comparar_desde) | {
+    return comparar_ensayo(nuevo, viejo, comparar_desde, lineas) | {
         "candidato": cand.etiqueta,
         "commit": cand.commit,
         "experimento": exp_id,
         "tramo": [str(desde), str(hasta)],
         "parches": res["parches"],
+        "ajustes_modelo": res["ajustes_modelo"],
+        "respaldos": res["respaldos"],
         "segundos": res["segundos"],
+        "memoria_pico_mb": res.get("memoria_pico_mb"),
     }
 
 
-def comparar_ensayo(nuevo: pd.DataFrame, viejo: pd.DataFrame, desde: date) -> dict:
+def comparar_ensayo(
+    nuevo: pd.DataFrame,
+    viejo: pd.DataFrame,
+    desde: date,
+    lineas: tuple[str, ...] = caja_runner.LINEAS,
+) -> dict:
     a = nuevo.assign(dia=pd.to_datetime(nuevo["dia"]).dt.date).set_index("dia")
     b = viejo.copy()
     b.index = pd.to_datetime(b.index).date
@@ -467,7 +652,7 @@ def comparar_ensayo(nuevo: pd.DataFrame, viejo: pd.DataFrame, desde: date) -> di
     b = b.loc[[d for d in a.index if d in b.index]]
     if len(b) != len(a) or not len(a):
         raise ProtocolError("El experimento registrado no tiene los mismos días que el ensayo")
-    cols = [c for c in caja_runner.LINEAS if c in b.columns]
+    cols = [c for c in lineas if c in b.columns]
     dif = (a[cols] - b[cols]).abs()
     return {
         "dias_comparados": len(a),
