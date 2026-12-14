@@ -14,3 +14,8 @@ export const fechaCorta = (iso: string) =>
 export const diaSemana = (iso: string) =>
   new Date(iso + 'T12:00:00').toLocaleDateString('es-ES', {weekday: 'long'});
 export const hashCorto = (h?: string | null) => (h ? `${h.slice(0, 10)}…` : '—');
+
+/** Pasa a lenguaje llano los títulos que vienen de los datos con letras internas (D, C*). */
+export const llano = (t: string) =>
+  t.replace(/\bD (pierde|gana) frente a C\*/g, 'Marea $1 frente a la regla simple')
+    .replace(/C\*/g, 'la regla simple');

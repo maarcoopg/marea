@@ -35,12 +35,12 @@ export function Ayuda({t}: {t: Termino}) {
 
   return (
     <>
-      <button type="button" ref={boton} className="ayuda" aria-expanded={abierta} aria-controls={abierta ? id : undefined}
+      <button type="button" ref={boton} className="ayuda" aria-expanded={abierta} aria-controls={abierta ? id : undefined} aria-describedby={abierta ? id : undefined}
         aria-label={`Qué significa: ${titulo}`} onClick={(e) => { e.preventDefault(); e.stopPropagation(); abre(!abierta); }}>
         <span aria-hidden="true">?</span>
       </button>
       {abierta && createPortal(
-        <div ref={capa} id={id} role="note" className="explica" style={pos ? {left: pos.left, top: pos.top} : {visibility: 'hidden'}}>
+        <div ref={capa} id={id} role="tooltip" className="explica" style={pos ? {left: pos.left, top: pos.top} : {visibility: 'hidden'}}>
           <b>{titulo}</b>{texto}
         </div>, document.body)}
     </>

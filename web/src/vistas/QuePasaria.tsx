@@ -23,6 +23,17 @@ const BASE: Record<string, unknown> = {
   'comunes.bateria.ventana_soc': [0.1, 0.9], 'comunes.limite_vertido_kw': 60, 'precios.compra.coef_perdidas': 0, escenario: 'base',
 };
 const igual = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** Coste diario de la regla simple (C*) y de Marea (D) en una variante. El ahorro es C* − D, así que C* = D + ahorro. */
+const costes = (r: ResultadoSens) => {
+  const d = r?.coste_eur_dia?.D;
+  return r && d != null ? {regla: d + r.ahorro_D_eur_dia, marea: d} : null;
+};
+/** ¿El ahorro sube o baja siempre en el mismo sentido al recorrer los valores? Solo para supuestos numéricos completos. */
+const monotono = (valores: unknown[], res: ResultadoSens[]) => {
+  if (valores.length < 3 || !valores.every((v) => typeof v === 'number') || res.some((r) => !r)) return true;
+  const dif = res.slice(1).map((r, k) => r!.ahorro_D_eur_dia - res[k]!.ahorro_D_eur_dia);
+  return dif.every((x) => x >= 0) || dif.every((x) => x <= 0);
+};
 
 export function QuePasaria() {
   const {d: s} = useDatos<Sensibilidades>('/data/sensibilidades.json');
@@ -34,7 +45,14 @@ export function QuePasaria() {
   const i = pos[clave] ?? iBase;
   const info = PARAM[clave] ?? {nombre: clave, ayuda: '', fmt: String};
   const esBase = i === iBase;
-  const r: ResultadoSens = esBase ? {ahorro_D_eur_dia: s.base.ahorro_D_eur_dia, fraccion_D_sobre_E: s.base.fraccion_D_sobre_E} : p.resultados[i];
+  const r: ResultadoSens = esBase ? s.base : p.resultados[i];
+  const cr = costes(r), cb = costes(s.base);
+  const resPar = p.resultados.map((x, k) => (k === iBase && !x ? s.base : x));
+  const noMono = !monotono(p.valores, resPar);
+  const comb = Object.entries(s.combinadas);
+  const cp = costes(s.combinadas.pesimista?.resultado ?? null);
+  const pesimistaExplica = !!(cp && cb && cp.marea > cb.marea && cp.regla - cb.regla > cp.marea - cb.marea);
+  const combSobreBase = comb.length > 0 && comb.every(([, v]) => v.resultado && v.resultado.ahorro_D_eur_dia > s.base.ahorro_D_eur_dia);
   const hechos = s.una_a_una.reduce((a, x) => a + x.resultados.filter(Boolean).length, 0);
   const totales = s.una_a_una.reduce((a, x) => a + x.valores.length, 0);
 
@@ -44,8 +62,10 @@ export function QuePasaria() {
         <p>Los supuestos del banco (coste de la batería, rendimiento, tarifa, tipo de cliente, regulación) se fijaron antes de comparar modelos. Aquí se mueve uno cada vez y se ve cómo cambia el ahorro de la versión vigente de Marea. Se publican todas, también las que salen mal.</p>
       </Cabecera>
       <Lectura>
-        Elige a la izquierda un supuesto y mueve el deslizador. Las cifras dicen cuánto ahorraría Marea al día frente a la regla simple <Ayuda t="regla" /> con ese valor.
+        Elige un supuesto de la lista y mueve el deslizador. Las cifras dicen cuánto ahorraría Marea al día frente a la regla simple <Ayuda t="regla" /> con ese valor.
         El valor subrayado («base») es el que se usa en el resto de la web.
+        Ojo: el ahorro no va en línea recta. En cada valor se recalculan los dos costes (con Marea y con la regla simple) y el ahorro es la diferencia;
+        si un supuesto perjudica más a la regla que a Marea, el ahorro crece aunque el supuesto sea peor para todos. Debajo se ven los dos costes.
       </Lectura>
       {s.estado !== 'completo' && (
         <Aviso tono="pendiente"><b>Cálculo pendiente.</b> {hechos} de {totales} puntos calculados. El valor base es el resultado real de Desarrollo; los demás aparecerán cuando se ejecuten las sensibilidades sobre el campeón.</Aviso>
@@ -90,12 +110,35 @@ export function QuePasaria() {
               </>
             )}
           </div>
+          {cr && (
+            <dl className="sim-costes">
+              <div><dt>Coste con la regla simple</dt><dd>{eur(cr.regla)}/día{!esBase && cb && <small> (base {eur(cb.regla)})</small>}</dd></div>
+              <div><dt>Coste con Marea</dt><dd>{eur(cr.marea)}/día{!esBase && cb && <small> (base {eur(cb.marea)})</small>}</dd></div>
+            </dl>
+          )}
+          {noMono && (
+            <p className="sim-aviso">Aquí el ahorro no sigue el orden de los valores. No es un error: en algún tramo el coste de la regla simple cambia más que el de Marea. Compara los dos costes al mover el deslizador.</p>
+          )}
           <div className="sim-comb">
             <span>Casos combinados:</span>
-            {Object.entries(s.combinadas).map(([k, v]) => (
-              <span key={k} className="sello">{k === 'optimista' ? 'Optimista' : 'Pesimista'}: {v.resultado ? eur(v.resultado.ahorro_D_eur_dia) + '/día' : 'pendiente'}</span>
-            ))}
+            {comb.map(([k, v]) => {
+              const c = costes(v.resultado);
+              return (
+                <span key={k} className="sello" title={c ? `Regla simple ${eur(c.regla)}/día · Marea ${eur(c.marea)}/día` : undefined}>
+                  {k === 'optimista' ? 'Optimista' : 'Pesimista'}: {v.resultado ? eur(v.resultado.ahorro_D_eur_dia) + '/día' : 'pendiente'}
+                </span>
+              );
+            })}
           </div>
+          {comb.some(([, v]) => v.resultado) && (
+            <p className="sim-aviso">
+              {comb.map(([k, v]) => {
+                const c = costes(v.resultado);
+                return c ? <span key={k}>{k === 'optimista' ? 'Optimista (batería más barata y eficiente)' : 'Pesimista (batería más cara y menos eficiente)'}: regla simple {eur(c.regla)}/día, Marea {eur(c.marea)}/día. </span> : null;
+              })}
+              {combSobreBase && <>Los dos ahorran más que la base ({eur(s.base.ahorro_D_eur_dia)}/día) porque el ahorro es la diferencia entre ambos costes{pesimistaExplica ? ': en el pesimista todo sale más caro, pero la regla simple se encarece más que Marea.' : '.'}</>}
+            </p>
+          )}
           <p className="nota">Base: versión {s.campeon}, {s.base.dias} días de Desarrollo, banco {s.version_banco}. {s.aviso}</p>
         </div>
       </div>
