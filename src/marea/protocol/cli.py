@@ -395,6 +395,24 @@ def vault_open(
     typer.echo(f"Apertura ejecutada. Informe: {result['datos']['informe']}")
 
 
+@vault_app.command("cancelar")
+def vault_cancelar(
+    ctx: typer.Context,
+    motivo: Annotated[str, typer.Option(help="Motivo de la cancelación (obligatorio).")] = "",
+) -> None:
+    """Cancela la solicitud pendiente sin resultado (no consume la apertura)."""
+    vctx = vault.VaultContext(ctx.obj.raiz, ctx.obj.registry, ctx.obj.zonas)
+    try:
+        entry = vault.cancel_request(vctx, motivo=motivo)
+    except ProtocolError as exc:
+        raise _fail(exc) from exc
+    n = len(entry["datos"]["intentos"])
+    typer.echo(
+        f"Solicitud {entry['datos']['solicitud'][:12]} cancelada ({n} intentos previos). "
+        "Commitea registry/ y haz push."
+    )
+
+
 @vault_app.command("recuperar")
 def vault_recuperar(ctx: typer.Context) -> None:
     """Regenera los archivos de la última apertura desde vault_log. NO cuenta como apertura.

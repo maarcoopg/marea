@@ -212,12 +212,13 @@ class VaultContext:
 
 
 def pending_request(registry: Registry) -> dict | None:
-    """Última solicitud sin ``apertura_resultado`` (los intentos fallidos no la cierran)."""
+    """Última solicitud sin ``apertura_resultado`` ni ``solicitud_cancelada`` (los intentos
+    fallidos no la cierran)."""
     pending = None
     for entry in registry.vault_log.entries():
         if entry["tipo"] == "apertura_solicitada":
             pending = entry
-        elif entry["tipo"] == "apertura_resultado":
+        elif entry["tipo"] in ("apertura_resultado", "solicitud_cancelada"):
             pending = None
     return pending
 
@@ -227,6 +228,56 @@ def intentos(registry: Registry, solicitud: str) -> int:
         e["tipo"] == "apertura_iniciada" and e["datos"].get("solicitud") == solicitud
         for e in registry.vault_log.entries()
     )
+
+
+def cancel_request(ctx: VaultContext, *, motivo: str, now: pd.Timestamp | None = None) -> dict:
+    """Cancela la solicitud pendiente (sin ``apertura_resultado``) y libera la reserva.
+
+    No consume la apertura: ningún intento fallido expone cifras de la caja (solo tipo y
+    ubicación del error). Registra ``solicitud_cancelada`` con el motivo y los intentos.
+    """
+    reg = ctx.registry
+    if not motivo.strip():
+        raise ProtocolError("El motivo de la cancelación es obligatorio")
+    with reg.vault_log.bloqueo():
+        reg.require_valid()
+        request = pending_request(reg)
+        if request is None:
+            raise ProtocolError("No hay ninguna solicitud pendiente que cancelar")
+        entries = reg.vault_log.entries()
+        iniciadas = {
+            e["hash"]: e["datos"]["intento"]
+            for e in entries
+            if e["tipo"] == "apertura_iniciada" and e["datos"].get("solicitud") == request["hash"]
+        }
+        fallos = {
+            e["datos"]["intento"]: e
+            for e in entries
+            if e["tipo"] == "apertura_fallida" and e["datos"].get("solicitud") == request["hash"]
+        }
+        lista = []
+        for h, n in iniciadas.items():
+            f = fallos.get(n)
+            lista.append(
+                {
+                    "intento": n,
+                    "iniciada": h,
+                    "fallida": f["hash"] if f else None,
+                    "error_tipo": f["datos"]["error_tipo"] if f else None,
+                }
+            )
+        entry = reg.vault_log.append(
+            "solicitud_cancelada",
+            {
+                "solicitud": request["hash"],
+                "candidato": request["datos"]["candidato"],
+                "motivo": motivo.strip(),
+                "intentos": lista,
+            },
+            now=now,
+        )
+    reg.write_leaderboard()
+    return entry
 
 
 def request_opening(

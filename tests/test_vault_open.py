@@ -227,3 +227,50 @@ def test_cli_vault_open_dos_pasos(ctx):
     assert "Apertura ejecutada" in res.output
     res = runner.invoke(app, args, input=FRASE + "\n")
     assert res.exit_code == 1
+
+
+def test_cancelar_solicitud_con_intento_fallido(ctx, monkeypatch):
+    """Cancelar una solicitud sin resultado no consume la apertura y deja todo en el log."""
+
+    def falla(c):
+        raise RuntimeError("roto")
+
+    monkeypatch.setitem(vault.EVALUADORES, "prueba", falla)
+    with pytest.raises(ProtocolError, match="ninguna solicitud pendiente"):
+        vault.cancel_request(ctx, motivo="nada")
+    sol = _request(ctx)
+    commit_all(ctx.repo, "solicitud")
+    with pytest.raises(ProtocolError):
+        vault.execute_opening(ctx, frase=FRASE, sin_ancla=True)
+    with pytest.raises(ProtocolError, match="motivo"):
+        vault.cancel_request(ctx, motivo="  ")
+    entry = vault.cancel_request(ctx, motivo="datos de ERA5 revisados")
+    assert entry["tipo"] == "solicitud_cancelada"
+    d = entry["datos"]
+    assert d["solicitud"] == sol["hash"] and d["motivo"] == "datos de ERA5 revisados"
+    assert [(i["intento"], i["error_tipo"]) for i in d["intentos"]] == [(1, "RuntimeError")]
+    assert vault.pending_request(ctx.registry) is None
+    assert ctx.registry.vault_openings() == 0
+    with pytest.raises(VaultBudgetExhausted, match="pendiente"):
+        vault.execute_opening(ctx, frase=FRASE, sin_ancla=True)
+    # La reserva queda libre: una nueva solicitud sigue siendo la apertura 1/1.
+    commit_all(ctx.repo, "cancelada")
+    monkeypatch.setitem(vault.EVALUADORES, "prueba", vault.evaluador_prueba)
+    nueva = _request(ctx)
+    assert nueva["datos"]["numero"] == 1
+    commit_all(ctx.repo, "nueva solicitud")
+    assert vault.execute_opening(ctx, frase=FRASE, sin_ancla=True)["tipo"] == "apertura_resultado"
+    with pytest.raises(ProtocolError, match="ninguna solicitud pendiente"):
+        vault.cancel_request(ctx, motivo="tarde")
+    assert ctx.registry.verify_all() == {"experiments": [], "vault_log": [], "seals": []}
+
+
+def test_cli_vault_cancelar(ctx):
+    runner = CliRunner()
+    base = ["--raiz", str(ctx.repo), "--zonas", str(ctx.zones_path), "vault"]
+    _request(ctx)
+    assert runner.invoke(app, [*base, "cancelar"]).exit_code == 1  # sin motivo
+    res = runner.invoke(app, [*base, "cancelar", "--motivo", "prueba"])
+    assert res.exit_code == 0, res.output
+    assert "cancelada (0 intentos previos)" in res.output
+    assert vault.pending_request(ctx.registry) is None
