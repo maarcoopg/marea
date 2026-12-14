@@ -1,0 +1,24 @@
+# E4: E3 + corrección LightGBM de la FV (residuo pvlib frente a la FV observada con ERA5).
+# Motivo (diagnóstico oraculos-E1, Fase 4): con FV perfecta el campeón E1 gana +0,41 EUR/día;
+# el precio D+1 (+0,68) ya lo ataca E3 (+0,27). Se suman ambas mejoras.
+# Fijado a priori: hiperparámetros congelados de Pulso, ventana de 365 días, reentrenamiento
+# mensual (igual que E3). Sin ajustes mirando EUR de Desarrollo.
+nombre: E4-fv-lgbm
+cliente: mixto
+reentrenamiento: {cadencia: mensual}
+previsores:
+  precio:
+    tipo: lgbm
+    ventana_dias: 365
+    objetivo: regression_l1
+    puntos: [zaragoza, madrid, sevilla, badajoz]
+  fv:
+    tipo: meteo_pvlib_lgbm
+    serie: meteo_prev__ecmwf_ifs025__zaragoza
+    respaldo: meteo_prev__icon_eu__zaragoza
+    ventana_dias: 365
+  t_ext:
+    tipo: meteo
+    serie: meteo_prev__ecmwf_ifs025__zaragoza
+    respaldo: meteo_prev__icon_eu__zaragoza
+  consumo: {tipo: estacional}

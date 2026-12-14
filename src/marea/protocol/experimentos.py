@@ -11,8 +11,14 @@
    vigente y registra el resultado (nuevo campeón o rechazo con motivo).
 
 Las líneas fijas (A, B, C, C2, E) no dependen del candidato: se calculan una vez y se
-guardan en ``reports/lineas_fijas/<clave>/`` con clave = hash de banco, zonas, cliente y
-rango. Cliente HIPOTÉTICO y SIMULADO.
+guardan en ``reports/lineas_fijas/<clave>/`` con clave = hash de banco, zonas, cliente,
+rango, código de las líneas, datos de entrada y entorno numérico (se verifica al leer).
+
+Cada ejecución guarda el manifiesto de datos (hash de toda serie leída), el origen del
+almacén (``MAREA_DATOS``) y la huella del entorno (``requirements.lock``). Además:
+``marea exp verify`` re-ejecuta un experimento puntuado con el código actual y compara
+(no cuenta en N) y ``marea exp analisis`` corre oráculos parciales de diagnóstico.
+Cliente HIPOTÉTICO y SIMULADO.
 """
 
 from __future__ import annotations
@@ -30,13 +36,15 @@ import yaml
 from marea.backtest.datos import COLUMNAS, FuenteDatos
 from marea.banco import Banco, load_banco
 from marea.config import REPORTS_DIR
-from marea.data.loader import DataLoader, almacen
+from marea.data.loader import DataLoader, StoreBackend
 from marea.errors import ProtocolError
 from marea.forecast.base import Contexto, dia_local
 from marea.forecast.combinado import PrevisorExperimento
 from marea.lines.lineas import correr, correr_optimizador
 from marea.lines.metricas import comparador
-from marea.protocol import gitutil, provenance
+from marea.lines.previsores import PrevisorCompuesto, PrevisorPerfecto
+from marea.optim.milp import ValorTerminal
+from marea.protocol import gitutil, huella, provenance
 from marea.protocol.registry import Registry
 from marea.protocol.stats import ParametrosPromocion, regla_promocion, spa_hansen
 from marea.protocol.zones import ZONES_PATH, Zones, file_hash, load_zones
@@ -85,10 +93,23 @@ def comprobar_codigo(registry: Registry, entrada: dict, config: Path) -> str:
         raise ProtocolError(
             f"El código cambió desde el registro de {d['id']} ({d['commit'][:10]}): {cambios[:5]}"
         )
-    rel = Path(config).resolve().relative_to(repo.resolve()).as_posix()
-    if gitutil.file_at_head(repo, rel) is None:
-        raise ProtocolError(f"La configuración {rel} no está confirmada en git")
+    comprobar_config(repo, d["commit"], config)
     return gitutil.head_commit(repo)
+
+
+def comprobar_config(repo: Path, commit: str, config: Path) -> None:
+    """Los bytes del YAML deben ser idénticos a los del commit registrado (sin exclusiones)."""
+    try:
+        rel = Path(config).resolve().relative_to(Path(repo).resolve()).as_posix()
+    except ValueError as exc:
+        raise ProtocolError(f"La configuración {config} está fuera del repositorio") from exc
+    registrado = gitutil.file_bytes_at(repo, commit, rel)
+    if registrado is None:
+        raise ProtocolError(f"La configuración {rel} no existe en el commit {commit[:10]}")
+    if Path(config).read_bytes() != registrado:
+        raise ProtocolError(
+            f"La configuración {rel} no coincide byte a byte con la del commit {commit[:10]}"
+        )
 
 
 # --- grabación de previsiones (nivel 1) ----------------------------------------------------
@@ -184,8 +205,21 @@ def metricas_nivel2(dias: pd.DataFrame, zones: Zones) -> dict:
     return out
 
 
-def _clave_fijas(banco: Banco, desde: date, hasta: date, zonas_sha: str) -> str:
-    base = f"{banco.sha256}|{zonas_sha}|{banco.cliente.nombre}|{desde}|{hasta}"
+def huella_fijas(banco: Banco, fuente: FuenteDatos, desde: date, hasta: date, zonas_sha: str):
+    """Todo lo que determina las líneas fijas: banco, zonas, rango, código, datos y entorno."""
+    return {
+        "banco_sha256": banco.sha256,
+        "zonas_sha256": zonas_sha,
+        "cliente": banco.cliente.nombre,
+        "rango": [str(desde), str(hasta)],
+        "codigo_sha256": huella.hash_codigo(huella.CODIGO_LINEAS_FIJAS),
+        "datos_sha256": fuente.huella_datos()["sha256"],
+        "entorno_sha256": huella.entorno()["numerico_sha256"],
+    }
+
+
+def _clave_fijas(h: dict) -> str:
+    base = "|".join(f"{k}={h[k]}" for k in sorted(h))
     return hashlib.sha256(base.encode()).hexdigest()[:16]
 
 
@@ -198,12 +232,22 @@ def lineas_fijas(
     carpeta: Path | None,
     zonas_sha: str,
 ) -> tuple[pd.DataFrame, dict]:
-    """Costes diarios (columnas por línea) y totales de A, B, C, C2 y E (con caché)."""
+    """Costes diarios (columnas por línea) y totales de A, B, C, C2 y E (con caché).
+
+    La clave de la caché incluye el hash del código de las líneas, de los datos de entrada y
+    del entorno numérico; al leer la caché se comprueba el hash del Parquet guardado.
+    """
     destino = None
+    h = huella_fijas(banco, fuente, desde, hasta, zonas_sha)
     if carpeta is not None:
-        destino = carpeta / _clave_fijas(banco, desde, hasta, zonas_sha)
+        destino = carpeta / _clave_fijas(h)
         if (destino / "dias.parquet").is_file():
             info = json.loads((destino / "resumen.json").read_text(encoding="utf-8"))
+            if info.get("huella") != h:
+                raise ProtocolError(f"Caché de líneas fijas {destino.name}: huella distinta")
+            sha = provenance.file_sha256(destino / "dias.parquet")
+            if sha != info.get("dias_sha256"):
+                raise ProtocolError(f"Caché de líneas fijas {destino.name}: Parquet alterado")
             return pd.read_parquet(destino / "dias.parquet"), info
     t0 = time.perf_counter()
     cols, info = {}, {"segundos": {}, "coste_total_eur": {}}
@@ -214,15 +258,14 @@ def lineas_fijas(
         info["coste_total_eur"][linea] = round(r.coste.total, 2)
     dias = pd.DataFrame(cols).reset_index(names="dia")
     info |= {
-        "banco_sha256": banco.sha256,
-        "zonas_sha256": zonas_sha,
-        "cliente": banco.cliente.nombre,
-        "rango": [str(desde), str(hasta)],
+        **h,
+        "huella": h,
         "segundos_total": round(time.perf_counter() - t0, 1),
     }
     if destino is not None:
         destino.mkdir(parents=True, exist_ok=True)
         dias.to_parquet(destino / "dias.parquet", index=False)
+        info["dias_sha256"] = provenance.file_sha256(destino / "dias.parquet")
         (destino / "resumen.json").write_text(
             json.dumps(info, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
@@ -235,6 +278,126 @@ def lineas_fijas(
 def rango_desarrollo(zones: Zones) -> tuple[date, date]:
     dev = zones.zonas["desarrollo"]
     return dev.inicio, dev.fin
+
+
+def _ejecutar(
+    cfg: dict,
+    nombre: str,
+    *,
+    zones: Zones,
+    zones_path: Path,
+    loader: DataLoader | None,
+    banco: Banco | None,
+    desde: date | None,
+    hasta: date | None,
+    informes: Path | None,
+    salida: Path | None,
+    repo: Path,
+    series: dict | None,
+    oraculo: tuple[str, ...] = (),
+) -> dict:
+    """Corre D (y las líneas fijas, con caché) sin tocar el registro.
+
+    ``oraculo``: columnas que se toman de la verdad (oráculos parciales del diagnóstico).
+    Toda lectura de datos pasa por un ``BackendRegistrado`` (manifiesto de datos).
+    """
+    d0, d1 = rango_desarrollo(zones)
+    desde, hasta = desde or d0, hasta or d1
+    if desde < d0 or hasta > d1:
+        raise ProtocolError(f"Los experimentos corren solo en Desarrollo ({d0} a {d1})")
+    banco = banco or load_banco(cfg.get("cliente", "mixto"))
+    base = loader.backend if loader is not None else StoreBackend()
+    registrado = huella.BackendRegistrado(base)
+    loader = DataLoader(registrado, zones, cache=True)
+    limite = zones.zonas["desarrollo"].end_utc
+    ini, fin = local_midnight_utc(desde), local_midnight_utc(hasta + timedelta(days=1))
+    fuente = FuenteDatos(banco, loader, inicio=ini, fin=fin, limite=limite, series=series)
+    ctx = Contexto(
+        banco,
+        fuente,
+        loader,
+        zones,
+        artefactos_dir=salida / "artefactos" if salida else None,
+        repo=repo,
+    )
+    zonas_sha = file_hash(zones_path)
+    t0 = time.perf_counter()
+    fijas, info_fijas = lineas_fijas(
+        banco,
+        fuente,
+        desde,
+        hasta,
+        carpeta=informes / "lineas_fijas" if informes is not None else None,
+        zonas_sha=zonas_sha,
+    )
+    t_fijas = time.perf_counter() - t0
+    previsor = PrevisorExperimento.desde_config(nombre, cfg, ctx)
+    plan_prev = previsor
+    if oraculo:
+        perfecto = PrevisorPerfecto(fuente)
+        plan_prev = PrevisorCompuesto(f"{nombre}+{'+'.join(oraculo)}", previsor, perfecto, oraculo)
+    grab = Grabadora(plan_prev)
+    t1 = time.perf_counter()
+    vt = cfg.get("valor_terminal")
+    valor_terminal = ValorTerminal(**vt) if vt else None
+    res = correr_optimizador("D", banco, fuente, grab, desde, hasta, valor_terminal=valor_terminal)
+    t_d = time.perf_counter() - t1
+    dias = fijas.merge(
+        res.dias.set_index("dia")["coste"].rename("D").reset_index(), on="dia", how="inner"
+    )
+    if len(dias) != len(fijas):
+        raise ProtocolError("Los días de D no coinciden con los de las líneas fijas")
+    n1 = tabla_nivel1(grab, fuente)
+    manifiesto = registrado.manifiesto()
+    resumen = {
+        "nombre": cfg.get("nombre"),
+        "rango": [str(desde), str(hasta)],
+        "banco_sha256": banco.sha256,
+        "zonas_sha256": zonas_sha,
+        "nivel1": metricas_nivel1(n1),
+        "nivel2": metricas_nivel2(dias, zones),
+        "coste_total_D_con_liquidacion_eur": round(res.coste.total, 2),
+        "respaldos": previsor.resumen_respaldos(),
+        "artefactos": len(previsor.artefactos()),
+        "segundos": {
+            "lineas_fijas": round(t_fijas, 1),
+            "lineas_fijas_cacheadas": info_fijas.get("segundos_total"),
+            "D": round(t_d, 1),
+        },
+        "ve_incumplida_kwh": round(res.ve_incumplida_kwh, 3),
+        "lineas_fijas_huella": info_fijas.get("huella"),
+        "datos": {
+            "manifiesto_sha256": manifiesto["sha256"],
+            "series": manifiesto["series"],
+            **huella.origen_datos(),
+        },
+        "entorno": huella.entorno(repo),
+    }
+    if oraculo:
+        resumen["oraculo"] = list(oraculo)
+    if salida is not None:
+        salida.mkdir(parents=True, exist_ok=True)
+        dias.to_parquet(salida / "dias.parquet", index=False)
+        n1.to_parquet(salida / "nivel1.parquet", index=False)
+        _json(salida / "artefactos.json", previsor.artefactos())
+        _json(salida / "datos_manifiesto.json", manifiesto)
+        resumen["dias_sha256"] = provenance.file_sha256(salida / "dias.parquet")
+        resumen["informe"] = salida.relative_to(informes.parent).as_posix()
+    return {"resumen": resumen, "dias": dias, "nivel1": n1, "previsor": previsor}
+
+
+def _json(path: Path, obj) -> None:
+    path.write_text(
+        json.dumps(obj, indent=2, ensure_ascii=False, default=str) + "\n", encoding="utf-8"
+    )
+
+
+def _comprobar_entorno(repo: Path) -> None:
+    e = huella.entorno(repo)
+    if not e["lock_coincide"]:
+        raise ProtocolError(
+            f"El entorno no coincide con {huella.LOCKFILE}: {list(e['lock_diferencias'])[:5]}"
+        )
 
 
 def correr_experimento(
@@ -257,85 +420,211 @@ def correr_experimento(
     if entradas(registry, "resultado", exp_id):
         raise ProtocolError(f"{exp_id} ya tiene resultado: un experimento se corre una vez")
     cfg, cfg_sha = cargar_config(config)
-    commit = comprobar_codigo(registry, entrada, config) if comprobar_git else None
-    d0, d1 = rango_desarrollo(zones)
-    desde, hasta = desde or d0, hasta or d1
-    if desde < d0 or hasta > d1:
-        raise ProtocolError(f"Los experimentos corren solo en Desarrollo ({d0} a {d1})")
-    banco = banco or load_banco(cfg.get("cliente", "mixto"))
-    loader = loader or almacen(zones=zones, cache=True)
-    limite = zones.zonas["desarrollo"].end_utc
-    ini, fin = local_midnight_utc(desde), local_midnight_utc(hasta + timedelta(days=1))
-    fuente = FuenteDatos(banco, loader, inicio=ini, fin=fin, limite=limite, series=series)
+    commit = None
+    if comprobar_git:
+        commit = comprobar_codigo(registry, entrada, config)
+        _comprobar_entorno(registry.repo)
     salida = informes / "experimentos" / exp_id if informes is not None else None
-    ctx = Contexto(
-        banco,
-        fuente,
-        loader,
-        zones,
-        artefactos_dir=salida / "artefactos" if salida else None,
+    out = _ejecutar(
+        cfg,
+        cfg.get("nombre", exp_id),
+        zones=zones,
+        zones_path=zones_path,
+        loader=loader,
+        banco=banco,
+        desde=desde,
+        hasta=hasta,
+        informes=informes,
+        salida=salida,
         repo=registry.repo,
+        series=series,
     )
-    zonas_sha = file_hash(zones_path)
-    t0 = time.perf_counter()
-    fijas, info_fijas = lineas_fijas(
-        banco,
-        fuente,
-        desde,
-        hasta,
-        carpeta=informes / "lineas_fijas" if informes is not None else None,
-        zonas_sha=zonas_sha,
-    )
-    t_fijas = time.perf_counter() - t0
-    previsor = PrevisorExperimento.desde_config(cfg.get("nombre", exp_id), cfg, ctx)
-    grab = Grabadora(previsor)
-    t1 = time.perf_counter()
-    res = correr_optimizador("D", banco, fuente, grab, desde, hasta)
-    t_d = time.perf_counter() - t1
-    dias = fijas.merge(
-        res.dias.set_index("dia")["coste"].rename("D").reset_index(), on="dia", how="inner"
-    )
-    if len(dias) != len(fijas):
-        raise ProtocolError("Los días de D no coinciden con los de las líneas fijas")
-    n1 = tabla_nivel1(grab, fuente)
     resumen = {
         "id": exp_id,
-        "nombre": cfg.get("nombre"),
         "commit": commit,
         "config": Path(config).name,
         "config_sha256": cfg_sha,
-        "rango": [str(desde), str(hasta)],
-        "banco_sha256": banco.sha256,
-        "zonas_sha256": zonas_sha,
-        "nivel1": metricas_nivel1(n1),
-        "nivel2": metricas_nivel2(dias, zones),
-        "coste_total_D_con_liquidacion_eur": round(res.coste.total, 2),
-        "respaldos": previsor.resumen_respaldos(),
-        "artefactos": len(previsor.artefactos()),
-        "segundos": {
-            "lineas_fijas": round(t_fijas, 1),
-            "lineas_fijas_cacheadas": info_fijas.get("segundos_total"),
-            "D": round(t_d, 1),
-        },
-        "ve_incumplida_kwh": round(res.ve_incumplida_kwh, 3),
+        **out["resumen"],
     }
     if salida is not None:
-        salida.mkdir(parents=True, exist_ok=True)
-        dias.to_parquet(salida / "dias.parquet", index=False)
-        n1.to_parquet(salida / "nivel1.parquet", index=False)
-        (salida / "artefactos.json").write_text(
-            json.dumps(previsor.artefactos(), indent=2, ensure_ascii=False, default=str) + "\n",
-            encoding="utf-8",
-        )
-        resumen["dias_sha256"] = provenance.file_sha256(salida / "dias.parquet")
-        resumen["informe"] = salida.relative_to(informes.parent).as_posix()
-        (salida / "resumen.json").write_text(
-            json.dumps({"aviso": AVISO, **resumen}, indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
+        _json(salida / "resumen.json", {"aviso": AVISO, **resumen})
     registry.experiments.append("resultado", resumen)
     registry.write_leaderboard()
-    return {"resumen": resumen, "dias": dias, "nivel1": n1, "previsor": previsor}
+    out["resumen"] = resumen
+    return out
+
+
+# --- verificación y análisis (no cuentan en N) --------------------------------------------
+
+#: Tolerancia de la verificación: EUR por día (redondeo del solver y de coma flotante).
+TOLERANCIA_EUR_DIA = 0.01
+
+
+def comparar_dias(nuevo: pd.DataFrame, viejo: pd.DataFrame) -> dict:
+    a, b = nuevo.set_index("dia"), viejo.set_index("dia")
+    if not a.index.equals(b.index):
+        return {"mismos_dias": False}
+    cols = [c for c in b.columns if c in a.columns]
+    dif = {c: float((a[c] - b[c]).abs().max()) for c in cols}
+    return {"mismos_dias": True, "max_dif_eur_dia": dif, "columnas": cols}
+
+
+def verificar_experimento(
+    exp_id: str,
+    config: Path,
+    *,
+    registry: Registry,
+    raiz: Path,
+    zones: Zones | None = None,
+    zones_path: Path = ZONES_PATH,
+    loader: DataLoader | None = None,
+    banco: Banco | None = None,
+    desde: date | None = None,
+    hasta: date | None = None,
+    informes: Path | None = REPORTS_DIR,
+    comprobar_git: bool = True,
+    series: dict | None = None,
+) -> dict:
+    """Re-ejecuta un experimento ya puntuado con el código ACTUAL y compara sus cifras.
+
+    No crea resultado ni cuenta en N: registra una entrada ``verificacion``. La
+    configuración debe ser byte a byte la del commit con el que se registró.
+    """
+    zones = zones or load_zones(zones_path)
+    entrada = experimento(registry, exp_id)
+    previo = _resultado(registry, exp_id)
+    cfg, cfg_sha = cargar_config(config)
+    if cfg_sha != previo["config_sha256"]:
+        raise ProtocolError(f"{exp_id}: la configuración no es la del resultado registrado")
+    commit = None
+    if comprobar_git:
+        if not gitutil.is_clean(registry.repo, ignore_prefixes=registry._registry_prefix()):
+            raise ProtocolError("Árbol git con cambios fuera de registry/: confirma antes")
+        comprobar_config(registry.repo, entrada["datos"]["commit"], config)
+        _comprobar_entorno(registry.repo)
+        commit = gitutil.head_commit(registry.repo)
+    salida = informes / "verificacion" / exp_id if informes is not None else None
+    out = _ejecutar(
+        cfg,
+        cfg.get("nombre", exp_id),
+        zones=zones,
+        zones_path=zones_path,
+        loader=loader,
+        banco=banco,
+        desde=desde,
+        hasta=hasta,
+        informes=informes,
+        salida=salida,
+        repo=registry.repo,
+        series=series,
+    )
+    r = out["resumen"]
+    cmp = comparar_dias(out["dias"], _dias(registry, exp_id, raiz).reset_index())
+    n1_dif = {
+        k: abs(r["nivel1"][k] - previo["nivel1"][k]) for k in previo["nivel1"] if k in r["nivel1"]
+    }
+    coincide = cmp.get("mismos_dias", False) and all(
+        v <= TOLERANCIA_EUR_DIA for v in cmp["max_dif_eur_dia"].values()
+    )
+    datos = {
+        "id": exp_id,
+        "commit": commit,
+        "commit_registrado": entrada["datos"]["commit"],
+        "coincide": bool(coincide),
+        "tolerancia_eur_dia": TOLERANCIA_EUR_DIA,
+        **cmp,
+        "nivel1_dif_abs": n1_dif,
+        "ahorro_D_eur_dia": {
+            p: [previo["nivel2"][p]["ahorro_D_eur_dia"], r["nivel2"][p]["ahorro_D_eur_dia"]]
+            for p in PERIODOS
+        },
+        "fraccion_D_sobre_E": [
+            previo["nivel2"]["total"]["fraccion_D_sobre_E"],
+            r["nivel2"]["total"]["fraccion_D_sobre_E"],
+        ],
+        "datos_manifiesto_sha256": r["datos"]["manifiesto_sha256"],
+        "entorno_lock_sha256": r["entorno"]["lock_sha256"],
+        "informe": r.get("informe"),
+    }
+    if salida is not None:
+        _json(salida / "verificacion.json", {"aviso": AVISO, **datos, "resumen": r})
+    registry.experiments.append("verificacion", datos)
+    registry.write_leaderboard()
+    return {"verificacion": datos, **out}
+
+
+ORACULOS = {
+    "fv": ("fv_kw",),
+    "precio": ("omie",),
+    "consumo": ("base_kw",),
+    "series": ("omie", "fv_kw", "base_kw", "t_ext"),
+}
+
+
+def analisis_oraculo(
+    nombre: str,
+    config: Path,
+    variante: str,
+    *,
+    registry: Registry,
+    zones: Zones | None = None,
+    zones_path: Path = ZONES_PATH,
+    loader: DataLoader | None = None,
+    banco: Banco | None = None,
+    desde: date | None = None,
+    hasta: date | None = None,
+    informes: Path | None = REPORTS_DIR,
+    comprobar_git: bool = True,
+    series: dict | None = None,
+) -> dict:
+    """Diagnóstico (no es candidato): D con la configuración y la columna ``variante`` perfecta.
+
+    Sirve para descomponer el hueco campeón -> E. Registra una entrada ``analisis``.
+    """
+    if variante not in ORACULOS:
+        raise ProtocolError(f"Variante {variante!r} desconocida: {list(ORACULOS)}")
+    zones = zones or load_zones(zones_path)
+    cfg, cfg_sha = cargar_config(config)
+    commit = None
+    if comprobar_git:
+        if not gitutil.is_clean(registry.repo, ignore_prefixes=registry._registry_prefix()):
+            raise ProtocolError("Árbol git con cambios fuera de registry/: confirma antes")
+        commit = gitutil.head_commit(registry.repo)
+        comprobar_config(registry.repo, commit, config)
+    salida = informes / "analisis" / nombre / variante if informes is not None else None
+    out = _ejecutar(
+        cfg,
+        f"{cfg.get('nombre', nombre)}+{variante}",
+        zones=zones,
+        zones_path=zones_path,
+        loader=loader,
+        banco=banco,
+        desde=desde,
+        hasta=hasta,
+        informes=informes,
+        salida=salida,
+        repo=registry.repo,
+        series=series,
+        oraculo=ORACULOS[variante],
+    )
+    r = out["resumen"]
+    datos = {
+        "analisis": nombre,
+        "variante": variante,
+        "commit": commit,
+        "config": Path(config).name,
+        "config_sha256": cfg_sha,
+        "oraculo": list(ORACULOS[variante]),
+        "nivel2": r["nivel2"],
+        "nivel1": r["nivel1"],
+        "datos_manifiesto_sha256": r["datos"]["manifiesto_sha256"],
+        "informe": r.get("informe"),
+    }
+    if salida is not None:
+        _json(salida / "resumen.json", {"aviso": AVISO, **datos, "resumen": r})
+    registry.experiments.append("analisis", datos)
+    registry.write_leaderboard()
+    return {"analisis": datos, **out}
 
 
 # --- promoción ----------------------------------------------------------------------------

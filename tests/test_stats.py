@@ -96,3 +96,28 @@ def test_spa():
     assert spa_hansen(nulos - 0.2, remuestreos=500)["p_valor"] > 0.2
     bueno = np.column_stack([nulos[:, :4], 0.5 + rng.standard_normal(N)])
     assert spa_hansen(bueno, remuestreos=500)["p_valor"] < 0.05
+
+
+def test_spa_publica_excedencias_y_resolucion():
+    rng = np.random.default_rng(3)
+    bueno = 2.0 + 0.1 * rng.standard_normal((N, 1))
+    r = spa_hansen(bueno, remuestreos=400)
+    assert r["excedencias"] == 0 and r["remuestreos"] == 400
+    assert r["p_texto"].startswith("p < 1/400")
+    nulo = spa_hansen(rng.standard_normal((N, 2)) - 0.1, remuestreos=400)
+    assert nulo["p_texto"] == f"p = {nulo['excedencias']}/400 = {nulo['p_valor']:.4f}"
+
+
+def test_spa_columnas_sin_dispersion_segun_el_signo():
+    rng = np.random.default_rng(5)
+    ruido = rng.standard_normal((N, 1)) - 0.3
+    # Constante positiva: mejora segura (p mínimo), aunque el resto sea ruido.
+    r = spa_hansen(np.column_stack([ruido, np.full(N, 0.4)]), remuestreos=300)
+    assert r["columnas_sin_dispersion"] == 1 and r["excedencias"] == 0
+    assert r["estadistico"] == np.inf
+    # Constante negativa o nula: no aporta nada (igual que sin esa columna).
+    for c in (-0.4, 0.0):
+        con = spa_hansen(np.column_stack([ruido, np.full(N, c)]), remuestreos=300)
+        sin = spa_hansen(ruido, remuestreos=300)
+        assert con["estadistico"] == sin["estadistico"]
+        assert con["p_valor"] == sin["p_valor"]

@@ -12,7 +12,7 @@ import pytest
 from marea.backtest.datos import FuenteDatos
 from marea.banco import load_banco
 from marea.data.loader import DataLoader, MemoryBackend
-from marea.errors import VaultLocked
+from marea.errors import ProtocolError, VaultLocked
 from marea.forecast.base import Cadencia, Contexto, Reentrenable, corte_horizonte, decision
 from marea.forecast.combinado import PrevisorExperimento
 from marea.forecast.consumo import ConsumoEstacional, ConsumoLGBM
@@ -201,3 +201,13 @@ def test_previsor_combinado_usa_respaldo_y_lo_cuenta(frames, banco, zones):
     out = p.series(tau, m0, m0 + pd.Timedelta(days=2))
     assert np.isfinite(out.to_numpy()).all()
     assert set(p.resumen_respaldos()) == {"fv_kw", "base_kw"}
+
+
+def test_tau_anterior_al_ajuste_se_rechaza(frames, banco, zones):
+    comp = PrecioLGBM(contexto(frames, banco, zones), Cadencia("mensual"), puntos=PUNTOS)
+    comp.asegurar(decision(date(2024, 4, 15)))
+    comp.asegurar(decision(date(2024, 4, 15)))  # mismo instante: vale
+    with pytest.raises(ProtocolError, match="anterior"):
+        comp.asegurar(decision(date(2024, 4, 10)))  # mismo mes, antes del ajuste
+    with pytest.raises(ValueError):
+        Cadencia("dias").toca(decision(date(2024, 4, 15)), decision(date(2024, 4, 1)))

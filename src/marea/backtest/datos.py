@@ -19,6 +19,7 @@ El rango se recorta a ``limite`` (fin de Desarrollo) para no tocar nunca la caja
 
 from __future__ import annotations
 
+import hashlib
 from datetime import date
 
 import numpy as np
@@ -128,6 +129,17 @@ class FuenteDatos:
             self._memo.pop(next(k for k in self._memo if k is not None))
         self._memo[tau] = out
         return out
+
+    def huella_datos(self) -> dict:
+        """Hash del contenido de cada serie que usa la fuente en su rango (sin ``as_of``)."""
+        from marea.protocol.provenance import hash_frame
+
+        out = {}
+        for serie in sorted(self.series.values()):
+            df = self.loader.get(serie, *self.rango)
+            out[serie] = {"filas": len(df), "sha256": hash_frame(df)}
+        h = hashlib.sha256("|".join(f"{k}:{v['sha256']}" for k, v in out.items()).encode())
+        return {"sha256": h.hexdigest(), "series": out}
 
     def reales(self, inicio: pd.Timestamp, fin: pd.Timestamp) -> pd.DataFrame:
         """Verdad para el simulador en [inicio, fin). Error si falta algún dato."""

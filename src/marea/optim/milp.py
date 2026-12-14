@@ -52,11 +52,28 @@ SOLVER = "appsi_highs"
 
 @dataclass(frozen=True)
 class ValorTerminal:
+    """Precio al que se valora la energía que queda al final de la ventana.
+
+    ``modo="media"`` (por defecto, líneas D/E): media de p_compra prevista en los últimos
+    ``ventana_cuartos``. ``modo="cuantil"``: cuantil ``q`` de esos mismos precios (la
+    batería desplaza compras en las horas caras, no en una hora media).
+    """
+
     factor: float = 1.0
     ventana_cuartos: int = 96
+    modo: str = "media"
+    q: float = 0.75
+
+    def __post_init__(self) -> None:
+        if self.modo not in ("media", "cuantil"):
+            raise ValueError(f"Valor terminal: modo {self.modo!r} desconocido")
+        if not 0.0 <= self.q <= 1.0:
+            raise ValueError(f"Valor terminal: cuantil {self.q} fuera de [0, 1]")
 
     def precio(self, ent: Entradas) -> float:
-        return self.factor * float(np.mean(ent.p_compra[-self.ventana_cuartos :]))
+        p = ent.p_compra[-self.ventana_cuartos :]
+        base = float(np.quantile(p, self.q)) if self.modo == "cuantil" else float(np.mean(p))
+        return self.factor * base
 
 
 @dataclass
