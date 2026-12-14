@@ -27,7 +27,7 @@ Binarias mínimas, solo donde la relajación lineal podría hacer algo que el si
 permite: (a) importar y verter a la vez, en cuartos con p_compra <= p_exc; (b) modo de la
 batería (carga/reposo frente a descarga sin verter), en cuartos con FV prevista o con
 p_compra <= 0. ``exclusividad_bateria=True`` pone (b) en todos los cuartos.
-El tope mensual de compensación no entra (se aplica en la liquidación).
+Tope mensual de compensación: opcional vía ``saldo_mes`` (ver ``planificar``).
 """
 
 from __future__ import annotations
@@ -94,8 +94,15 @@ def planificar(
     valor_terminal: ValorTerminal | None = None,
     n_ejecutados: int | None = None,
     exclusividad_bateria: bool = False,
+    saldo_mes: dict[str, tuple[float, float]] | None = None,
 ) -> Plan:
-    """Plan para la ventana de ``ent``. ``n_ejecutados``: cuartos del día D (para el coste)."""
+    """Plan para la ventana de ``ent``. ``n_ejecutados``: cuartos del día D (para el coste).
+
+    ``saldo_mes``: por mes local ``AAAA-MM``, (energía, excedente bruto) en EUR del mes que
+    quedan FUERA de la ventana (lo ya medido en tau + estimación causal del resto). Con él,
+    la compensación del mes en el objetivo es ``min(B_fijo + Σ p_exc·exp, E_fijo + Σ
+    p_energia·imp)`` (tope mensual). Aproximación: no se modela el suelo ``max(E, 0)``.
+    Meses sin saldo: excedentes sin tope (como antes)."""
     t_ini = time.perf_counter()
     vt_cfg = valor_terminal or ValorTerminal()
     cli, bat, fr, fl = banco.cliente, banco.cliente.bateria, banco.cliente.frio, banco.cliente.flota
@@ -204,12 +211,33 @@ def planificar(
         base_peaje = m.q
     else:
         base_peaje = m.imp
+    meses = np.asarray(ent.ts.tz_convert("Europe/Madrid").strftime("%Y-%m"))
+    con_tope = {mes for mes in set(meses) if saldo_mes and mes in saldo_mes}
     coste = sum(
         dt * (ent.p_energia[t] * m.imp[t] + ent.peaje[t] * base_peaje[t])
-        - dt * ent.p_exc[t] * m.exp[t]
+        - (0 if meses[t] in con_tope else dt * ent.p_exc[t] * m.exp[t])
         + dt * bat.coste_desgaste_eur_kwh * m.dis[t]
         for t in range(n)
     )
+    if con_tope:  # compensación del mes = mínimo de bruto y energía (tope mensual)
+        m.M = pyo.Set(initialize=sorted(con_tope))
+        m.comp = pyo.Var(m.M)
+        idx = {mes: [t for t in range(n) if meses[t] == mes] for mes in con_tope}
+        m.c_cb = pyo.Constraint(
+            m.M,
+            rule=lambda m, mes: (
+                m.comp[mes]
+                <= saldo_mes[mes][1] + sum(dt * ent.p_exc[t] * m.exp[t] for t in idx[mes])
+            ),
+        )
+        m.c_ce = pyo.Constraint(
+            m.M,
+            rule=lambda m, mes: (
+                m.comp[mes]
+                <= saldo_mes[mes][0] + sum(dt * ent.p_energia[t] * m.imp[t] for t in idx[mes])
+            ),
+        )
+        coste -= sum(m.comp[mes] for mes in con_tope)
     penal = sum(dt * PEN_IMP * m.s_imp[t] for t in range(n)) + sum(PEN_VE * m.s_ve[j] for j in J)
     terminal = vt * bat.eta_d * m.e[n - 1]
     if fl is not None:

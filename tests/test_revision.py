@@ -177,3 +177,45 @@ def test_8_rd1063_misma_base_de_peajes_en_plan_y_liquidacion():
     plan, reg, real = _plan_y_ejecucion(banco, ent, banco.cliente.bateria.e_min)
     assert reg["carga_kw"].sum() > 0  # carga de la red (exenta de peajes en este escenario)
     assert real == pytest.approx(plan.coste_previsto, abs=1e-6)
+
+
+def test_7_el_plan_respeta_el_tope_mensual_conocido(solo_bateria):
+    from marea.optim.milp import planificar
+
+    fv = np.zeros(96)
+    fv[40:72] = 80.0
+    ent = _ent(solo_bateria, date(2024, 4, 10), omie=0.10, base=5.0, fv=fv)
+    e0 = solo_bateria.cliente.bateria.e_min
+    libre = planificar(solo_bateria, ent, [], Estado(e0, None, {}))
+    # Tope agotado: el mes ya lleva 1000 EUR de excedentes y 0 de energía -> verter no vale
+    # nada y conviene guardar la FV en la batería.
+    agotado = planificar(
+        solo_bateria, ent, [], Estado(e0, None, {}), saldo_mes={"2024-04": (0.0, 1000.0)}
+    )
+    exp_libre = libre.consignas["plan_exp_kw"].sum()
+    exp_agotado = agotado.consignas["plan_exp_kw"].sum()
+    assert exp_agotado < exp_libre - 1.0
+    assert (
+        agotado.consignas["bat_kw"].clip(lower=0).sum()
+        > libre.consignas["bat_kw"].clip(lower=0).sum()
+    )
+
+
+def test_7_saldo_mensual_causal(solo_bateria):
+    from marea.lines.lineas import saldo_mensual
+
+    ent = _ent(solo_bateria, date(2024, 4, 10), omie=0.10, base=10.0)
+    reg = pd.DataFrame(
+        {"ts_utc": ent.ts, "p_energia": 0.12, "p_exc": 0.09, "imp_kw": 10.0, "exp_kw": 4.0}
+    )
+    tau = pd.Timestamp("2024-04-10 14:00", tz="Europe/Madrid").tz_convert("UTC")
+    m0 = pd.Timestamp("2024-04-11", tz="Europe/Madrid").tz_convert("UTC")
+    m2 = pd.Timestamp("2024-04-13", tz="Europe/Madrid").tz_convert("UTC")
+    s = saldo_mensual(reg, tau, m0, m2)
+    # Conocido hasta tau: 14 h. Ritmo diario = 14 h / (14/24 d). Resto fuera de la ventana:
+    # 10 h de hoy + días 13..30 de abril (18 días).
+    e_hora, b_hora = 0.12 * 10.0, 0.09 * 4.0
+    dias_resto = 10 / 24 + 18
+    assert s["2024-04"][0] == pytest.approx(e_hora * 14 + e_hora * 24 * dias_resto)
+    assert s["2024-04"][1] == pytest.approx(b_hora * 14 + b_hora * 24 * dias_resto)
+    assert saldo_mensual(reg.iloc[:0], tau, m0, m2) == {}

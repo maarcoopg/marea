@@ -20,6 +20,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
+import numpy as np
 import pandas as pd
 
 from marea.backtest.datos import FuenteDatos
@@ -33,7 +34,7 @@ from marea.lines.previsores import (
     PrevisorPersistencia,
 )
 from marea.optim.milp import ValorTerminal, planificar
-from marea.sim.entradas import Entradas, preparar
+from marea.sim.entradas import DT_H, Entradas, preparar
 from marea.sim.fisica import Estado, EstadoVE, Simulador, estado_inicial
 from marea.sim.liquidacion import Coste, liquidar
 from marea.timeutils import local_midnight_utc
@@ -129,6 +130,43 @@ def estado_inicial_estimado(
     return est
 
 
+def saldo_mensual(
+    reg: pd.DataFrame, tau: pd.Timestamp, m0: pd.Timestamp, m2: pd.Timestamp
+) -> dict[str, tuple[float, float]]:
+    """Energía y excedente bruto (EUR) de cada mes de la ventana [m0, m2) que quedan fuera
+    de ella, con lo sabido en ``tau`` (causal, aproximación lineal):
+
+    - medido: registros de la ejecución real con ``ts < tau`` (lectura del contador);
+    - resto (de ``tau`` a ``m0`` y de ``m2`` a fin de mes): ritmo diario medio de los últimos
+      7 días medidos x días que faltan.
+    Sin nada medido devuelve ``{}`` (el plan no aplica tope ese día).
+    """
+    conocido = reg[reg["ts_utc"] < tau]
+    if conocido.empty:
+        return {}
+    ts = pd.DatetimeIndex(conocido["ts_utc"])
+    e = conocido["p_energia"].to_numpy() * conocido["imp_kw"].to_numpy() * DT_H
+    b = conocido["p_exc"].to_numpy() * conocido["exp_kw"].to_numpy() * DT_H
+    desde = max(ts.min(), tau - pd.Timedelta(days=7))
+    ult = ts >= desde
+    dias_med = (tau - desde) / pd.Timedelta(days=1)
+    r_e, r_b = e[ult].sum() / dias_med, b[ult].sum() / dias_med
+    mes_ts = np.asarray(ts.tz_convert(TZ_LOCAL).strftime("%Y-%m"))
+    out = {}
+    meses = pd.date_range(m0, m2, freq="15min", inclusive="left").tz_convert(TZ_LOCAL)
+    for mes in sorted(set(meses.strftime("%Y-%m"))):
+        ini = pd.Timestamp(f"{mes}-01", tz=TZ_LOCAL).tz_convert("UTC")
+        fin = (pd.Timestamp(f"{mes}-01", tz=TZ_LOCAL) + pd.DateOffset(months=1)).tz_convert("UTC")
+        resto = _solape(tau, m0, ini, fin) + _solape(m2, fin, ini, fin)
+        sel = mes_ts == mes
+        out[mes] = (float(e[sel].sum() + r_e * resto), float(b[sel].sum() + r_b * resto))
+    return out
+
+
+def _solape(a0, a1, b0, b1) -> float:
+    return max((min(a1, b1) - max(a0, b0)) / pd.Timedelta(days=1), 0.0)
+
+
 def correr_optimizador(
     nombre: str,
     banco: Banco,
@@ -167,6 +205,7 @@ def correr_optimizador(
         # 2) Plan de la ventana D, D+1 con lo que se sabe en tau.
         ent_p = _entradas(banco, previsor.series(tau, m0, m2))
         n_d = ent_p.posicion(m1)
+        medidos = pd.concat(registros, ignore_index=True) if registros else None
         plan = planificar(
             banco,
             ent_p,
@@ -174,6 +213,7 @@ def correr_optimizador(
             est0,
             valor_terminal=valor_terminal,
             n_ejecutados=n_d,
+            saldo_mes=saldo_mensual(medidos, tau, m0, m2) if medidos is not None else None,
         )
         # 3) Ejecución real de D desde el estado real.
         ent_d = _entradas(banco, fuente.reales(m0, m1))
