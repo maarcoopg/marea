@@ -3,13 +3,21 @@
 Flujo de ``marea vault open`` (dos pasos):
 
 1. **Solicitud.** Exige zonas bloqueadas, cadenas válidas, presupuesto disponible,
-   etiqueta git del candidato y árbol limpio. Escribe ``apertura_solicitada`` en
-   ``vault_log.jsonl`` con el hash de contenido del candidato. **Consume el
-   presupuesto**: un fallo o un reintento posterior ya no tiene apertura.
+   etiqueta git del candidato, árbol limpio y la precomprobación del evaluador (p. ej.
+   ``caja_v1``: datos completos de la caja, solo metadatos). Escribe ``apertura_solicitada`` en
+   ``vault_log.jsonl`` con el hash de contenido del candidato y del evaluador. La solicitud
+   RESERVA la única apertura para ese candidato: no se admite otra solicitud.
 2. **Ejecución.** Exige que la solicitud esté commiteada (y subida a un remoto, salvo
    ``sin_ancla`` en pruebas), que la etiqueta no haya cambiado y la frase de paso de
-   Marco. Ejecuta el evaluador dentro del contexto aislado (único sitio donde el
+   Marco. Repite la precomprobación ANTES de ``apertura_iniciada`` (si falla, la solicitud
+   sigue pendiente). Ejecuta el evaluador dentro del contexto aislado (único sitio donde el
    cargador permite la caja) y registra solo el informe agregado.
+
+Solo ``apertura_resultado`` consume la apertura. Si la evaluación falla por un error técnico
+SIN producir informe, se registra ``apertura_fallida`` solo con el tipo de excepción y su
+ubicación (nunca el mensaje: podría llevar valores), no se muestra nada más y la MISMA
+solicitud (mismo candidato, commit, árbol, evaluador y hash del evaluador) puede
+reintentarse. Cada intento queda en ``vault_log.jsonl``.
 
 La frase de paso no se guarda: solo su hash scrypt con sal en ``vault_key.json``.
 """
@@ -18,8 +26,10 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import inspect
 import json
 import secrets
+import traceback
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,7 +39,7 @@ import pandas as pd
 
 from marea.data.loader import DataLoader, MemoryBackend, _isolated_vault_access
 from marea.errors import ProtocolError, VaultBudgetExhausted
-from marea.protocol import gitutil
+from marea.protocol import caja, gitutil
 from marea.protocol.registry import VAULT_BUDGET, Registry, canonical
 from marea.protocol.zones import ZONES_PATH, Zones, load_zones, verify_lock
 from marea.timeutils import iso_utc, now_utc
@@ -100,7 +110,7 @@ Evaluator = Callable[[EvalContext], Mapping]
 def evaluador_prueba(ctx: EvalContext) -> dict:
     """Evaluador de prueba: lee datos sintéticos de la caja y devuelve un agregado.
 
-    El evaluador real (reproducción causal día a día) llegará en fases posteriores.
+    El evaluador real es ``caja_v1`` (``marea.protocol.caja``).
     """
     vault = ctx.zones.vault
     idx = pd.date_range(vault.start_utc, vault.end_utc, freq="15min", inclusive="left")
@@ -117,8 +127,40 @@ def evaluador_prueba(ctx: EvalContext) -> dict:
     return {"filas": len(df), "media": round(float(df["valor"].mean()), 6)}
 
 
-EVALUADORES: dict[str, Evaluator] = {"prueba": evaluador_prueba}
+EVALUADORES: dict[str, Evaluator] = {
+    "prueba": evaluador_prueba,
+    caja.NOMBRE: caja.evaluador_caja_v1,
+}
 EVALUADORES_SOLO_PRUEBAS = frozenset({"prueba"})
+
+#: Comprobaciones previas por evaluador (sin leer valores de la caja). Corren en el paso 1
+#: ANTES de registrar la solicitud y en el paso 2 ANTES de ``apertura_iniciada``: si fallan,
+#: no se consume la apertura (o la solicitud queda pendiente y se puede reintentar).
+Precomprobacion = Callable[["VaultContext", str], Mapping]
+PRECOMPROBACIONES: dict[str, Precomprobacion] = {
+    caja.NOMBRE: lambda vctx, etiqueta: caja.precomprobar_apertura(vctx, etiqueta),
+}
+
+
+def huella_evaluador(nombre: str) -> str:
+    """SHA-256 del código del evaluador (su módulo y los archivos que declare)."""
+    fn = EVALUADORES[nombre]
+    mod = inspect.getmodule(fn)
+    archivos = getattr(mod, "ARCHIVOS_EVALUADOR", None) or (inspect.getsourcefile(fn),)
+    h = hashlib.sha256()
+    for path in archivos:
+        h.update(Path(path).name.encode("utf-8") + b"\0")
+        h.update(Path(path).read_bytes().replace(b"\r\n", b"\n"))
+    return h.hexdigest()
+
+
+def _ubicacion(exc: BaseException) -> str:
+    """``archivo:función:línea`` del marco más interno (sin mensaje ni valores)."""
+    tb = traceback.extract_tb(exc.__traceback__)
+    if not tb:
+        return "desconocida"
+    f = tb[-1]
+    return f"{Path(f.filename).name}:{f.name}:{f.lineno}"
 
 
 # --- Apertura --------------------------------------------------------------------
@@ -140,14 +182,21 @@ class VaultContext:
 
 
 def pending_request(registry: Registry) -> dict | None:
-    """Última solicitud aún no ejecutada (sin ``apertura_iniciada`` posterior)."""
+    """Última solicitud sin ``apertura_resultado`` (los intentos fallidos no la cierran)."""
     pending = None
     for entry in registry.vault_log.entries():
         if entry["tipo"] == "apertura_solicitada":
             pending = entry
-        elif entry["tipo"] == "apertura_iniciada":
+        elif entry["tipo"] == "apertura_resultado":
             pending = None
     return pending
+
+
+def intentos(registry: Registry, solicitud: str) -> int:
+    return sum(
+        e["tipo"] == "apertura_iniciada" and e["datos"].get("solicitud") == solicitud
+        for e in registry.vault_log.entries()
+    )
 
 
 def request_opening(
@@ -172,6 +221,11 @@ def request_opening(
     if zonas_sha is None:
         raise ProtocolError("Las zonas no están bloqueadas: no se puede abrir la caja")
     reg.require_valid()
+    if pending_request(reg) is not None:
+        raise VaultBudgetExhausted(
+            "La apertura está reservada por una solicitud pendiente: solo puede ejecutarse o "
+            "reintentarse"
+        )
     if reg.vault_openings() >= VAULT_BUDGET:
         raise VaultBudgetExhausted(
             f"Presupuesto agotado: la caja ya se ha abierto {reg.vault_openings()}/{VAULT_BUDGET}"
@@ -183,6 +237,8 @@ def request_opening(
         )
     if not gitutil.is_clean(ctx.repo):
         raise ProtocolError("El árbol git tiene cambios sin confirmar")
+    pre = PRECOMPROBACIONES.get(evaluador)
+    precomprobacion = dict(pre(ctx, candidato)) if pre is not None else None
     datos = {
         "numero": reg.vault_openings() + 1,
         "presupuesto": VAULT_BUDGET,
@@ -191,10 +247,13 @@ def request_opening(
         "arbol": gitutil.tag_tree(ctx.repo, candidato),
         "motivo": motivo.strip(),
         "evaluador": evaluador,
+        "evaluador_sha256": huella_evaluador(evaluador),
         "zonas_sha256": zonas_sha,
         "n_global": reg.n_global(),
         "ancla_externa": not sin_ancla,
     }
+    if precomprobacion is not None:
+        datos["precomprobacion"] = precomprobacion
     entry = reg.vault_log.append("apertura_solicitada", datos, now=now)
     reg.write_leaderboard()
     return entry
@@ -236,12 +295,23 @@ def execute_opening(
         reg.vault_log.append("candidato_alterado", {"solicitud": request["hash"]}, now=now)
         raise ProtocolError(f"La etiqueta {candidato!r} ha cambiado desde la solicitud")
 
+    if huella_evaluador(datos["evaluador"]) != datos["evaluador_sha256"]:
+        raise ProtocolError("El código del evaluador ha cambiado desde la solicitud")
+
+    # Antes de iniciar: datos completos y candidato ejecutable (la solicitud sigue pendiente).
+    pre = PRECOMPROBACIONES.get(datos["evaluador"])
+    if pre is not None:
+        pre(ctx, candidato)
+
     if not check_key(reg.root, frase):
         reg.vault_log.append("frase_incorrecta", {"solicitud": request["hash"]}, now=now)
         raise ProtocolError("Frase de paso incorrecta")
 
+    intento = intentos(reg, request["hash"]) + 1
     started = reg.vault_log.append(
-        "apertura_iniciada", {"solicitud": request["hash"], "ancla_externa": not sin_ancla}, now=now
+        "apertura_iniciada",
+        {"solicitud": request["hash"], "ancla_externa": not sin_ancla, "intento": intento},
+        now=now,
     )
     evaluator = EVALUADORES[datos["evaluador"]]
     eval_ctx = EvalContext(load_zones(ctx.zones_path), candidato, datos["commit"], datos["arbol"])
@@ -250,11 +320,23 @@ def execute_opening(
             informe = dict(evaluator(eval_ctx))
         informe_txt = canonical(informe)  # debe ser serializable
     except Exception as exc:
+        # Ni mensaje ni repr: podrían llevar valores de la caja. Solo tipo y ubicación.
+        tipo, donde = type(exc).__name__, _ubicacion(exc)
         reg.vault_log.append(
-            "apertura_fallida", {"solicitud": request["hash"], "error": repr(exc)[:500]}, now=now
+            "apertura_fallida",
+            {
+                "solicitud": request["hash"],
+                "intento": intento,
+                "error_tipo": tipo,
+                "ubicacion": donde,
+            },
+            now=now,
         )
         reg.write_leaderboard()
-        raise
+        raise ProtocolError(
+            f"La evaluación falló ({tipo} en {donde}); no hay informe. La solicitud sigue "
+            "pendiente y puede reintentarse."
+        ) from None
     result = reg.vault_log.append(
         "apertura_resultado",
         {

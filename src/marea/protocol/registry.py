@@ -222,8 +222,12 @@ class Registry:
         return sum(e["tipo"] == "experimento" for e in self.experiments.entries())
 
     def vault_openings(self) -> int:
-        """Aperturas consumidas: cada solicitud cuenta, termine bien o mal."""
-        return sum(e["tipo"] == "apertura_solicitada" for e in self.vault_log.entries())
+        """Aperturas consumidas: solo las que producen ``apertura_resultado``.
+
+        Una solicitud reserva la apertura (no se admite otra mientras esté pendiente); un fallo
+        técnico sin informe no la consume y la misma solicitud puede reintentarse.
+        """
+        return sum(e["tipo"] == "apertura_resultado" for e in self.vault_log.entries())
 
     # --- Experimentos -------------------------------------------------------------
     def new_experiment(

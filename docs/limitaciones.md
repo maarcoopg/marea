@@ -16,7 +16,7 @@ Este documento recoge lo que los resultados **no** permiten afirmar. Complementa
 
 - **Desarrollo es exploratorio.** Se probaron nueve candidatos sobre los mismos datos de desarrollo. Aunque N se publica, el campeón tiene un sesgo de selección que las cifras de desarrollo no eliminan. El SPA se publica como descriptivo.
 - **Cambio de la regla de promoción.** La regla v2 se registró después de ver los resultados de E0 a E6 y del diagnóstico de oráculos. Se declara en [protocolo.md §5](protocolo.md#5-promoción-de-un-campeón).
-- **Caja fuerte sin abrir.** No hay todavía evidencia confirmatoria. El evaluador real de la caja no está implementado, así que los resultados de la caja no existen.
+- **Caja fuerte sin abrir.** No hay todavía evidencia confirmatoria. El evaluador real (`caja_v1`) está implementado y pre-registrado (protocolo, sección 6), pero la caja no se ha abierto, así que sus resultados no existen.
 - **Caja usada para entrenar el vivo.** Los modelos del periodo en vivo aprenden de datos de 2026. Cualquier apertura final de la caja debe declarar este hecho ([protocolo.md §8](protocolo.md#8-permiso-de-entrenamiento-del-periodo-en-vivo)).
 - **Bloqueo no criptográfico.** Los precios de OMIE son públicos. El bloqueo protege contra el uso accidental y deja constancia de cada apertura, pero no impide descargar datos públicos con intención de hacer trampa. Por eso la prueba definitiva es el periodo en vivo.
 - **Periodo en vivo pendiente.** Empieza con el primer día sellado, con objetivo el 4 de enero de 2027. Con pocas semanas de datos, el resultado es indicativo y no se extrapola a un año.

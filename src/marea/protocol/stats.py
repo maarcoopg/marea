@@ -74,6 +74,13 @@ def limite_inferior(d: np.ndarray, bloque: int, p: ParametrosPromocion) -> float
     return float(np.quantile(medias, p.alfa / 2))
 
 
+def intervalo(d: np.ndarray, bloque: int, p: ParametrosPromocion) -> tuple[float, float]:
+    """IC (1 - alfa) de la media de ``d``: los mismos remuestreos que ``limite_inferior``."""
+    medias = bootstrap_medias(d, bloque, p.remuestreos, p.semilla + bloque)[:, 0]
+    lo, hi = np.quantile(medias, [p.alfa / 2, 1 - p.alfa / 2])
+    return float(lo), float(hi)
+
+
 def regla_promocion(
     d: np.ndarray,
     en_a: np.ndarray,
