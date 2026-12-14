@@ -2,20 +2,22 @@
 # Fechas = días locales en Europe/Madrid, ambos extremos incluidos.
 # En código, cada zona es un intervalo semiabierto [inicio, fin + 1 día) en UTC.
 # Se bloquea (zones.lock) al final de la Fase 1; cambiarlo después exige entrada en el registro.
-version: zonas-v1-borrador
+version: zonas-v1
 zona_horaria: Europe/Madrid
 zonas:
+  # Desarrollo empieza el 2024-03-07: antes no hay previsiones con emisión (Previous Runs)
+  # de radiación ECMWF 0,25° (desde 2024-03-06). Ene-mar 2024 pasa a pre-entrenamiento.
   pre_entrenamiento:
     inicio: 2021-01-01
-    fin: 2023-12-31
+    fin: 2024-03-06
     acceso: libre
   desarrollo:
-    inicio: 2024-01-01
+    inicio: 2024-03-07
     fin: 2025-12-31
     acceso: libre
     subzonas:
       dev_a:
-        inicio: 2024-01-01
+        inicio: 2024-03-07
         fin: 2024-12-31
       dev_b:
         inicio: 2025-01-01

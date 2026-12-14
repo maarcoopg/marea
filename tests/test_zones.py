@@ -55,7 +55,7 @@ def test_hash_estable_con_finales_crlf(tmp_path, repo):
 def test_validacion_zonas_solapadas(repo):
     path = repo / "config" / "zones.yaml"
     path.write_text(
-        path.read_text(encoding="utf-8").replace("fin: 2023-12-31", "fin: 2024-02-01"),
+        path.read_text(encoding="utf-8").replace("fin: 2024-03-06", "fin: 2024-04-01"),
         encoding="utf-8",
     )
     with pytest.raises(ProtocolError):
