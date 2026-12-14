@@ -1,0 +1,30 @@
+# Zonas de datos del protocolo de evaluación (ver PROTOCOLO, sección 0 y 3).
+# Fechas = días locales en Europe/Madrid, ambos extremos incluidos.
+# En código, cada zona es un intervalo semiabierto [inicio, fin + 1 día) en UTC.
+# Se bloquea (zones.lock) al final de la Fase 1; cambiarlo después exige entrada en el registro.
+version: zonas-v1-borrador
+zona_horaria: Europe/Madrid
+zonas:
+  pre_entrenamiento:
+    inicio: 2021-01-01
+    fin: 2023-12-31
+    acceso: libre
+  desarrollo:
+    inicio: 2024-01-01
+    fin: 2025-12-31
+    acceso: libre
+    subzonas:
+      dev_a:
+        inicio: 2024-01-01
+        fin: 2024-12-31
+      dev_b:
+        inicio: 2025-01-01
+        fin: 2025-12-31
+  caja:
+    inicio: 2026-01-01
+    fin: 2026-12-13
+    acceso: bloqueada
+  vivo:
+    inicio: 2027-01-04
+    fin: null
+    acceso: vivo
