@@ -30,11 +30,15 @@ Diferencias declaradas con Desarrollo (PROTOCOLO §6, «Evaluador caja_v1»):
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import inspect
+import io
 import json
+import os
 import sys
 import time
+import traceback
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -316,18 +320,27 @@ def _comprobar_origen(src: Path) -> str:
     return str(origen)
 
 
-def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="caja_runner")
-    p.add_argument("--src", required=True, type=Path)
-    p.add_argument("--config", required=True, type=Path)
-    p.add_argument("--desde")
-    p.add_argument("--hasta")
-    p.add_argument("--rol", default="dev")
-    p.add_argument("--apertura", default=None, help="Hash de la apertura (solo en la caja).")
-    p.add_argument("--salida", type=Path)
-    p.add_argument("--comprobar", action="store_true", help="Solo importa y valida.")
-    a = p.parse_args(argv)
+MARCA = "@@marea-caja-runner@@"
 
+
+def empaquetar(dias: pd.DataFrame, resumen: dict) -> str:
+    """Resultado para el padre: una línea ``MARCA`` + JSON con el resumen y los bytes del
+    Parquet de días en base64. Nunca toca el disco."""
+    buf = io.BytesIO()
+    dias.to_parquet(buf, index=False)
+    datos = {"resumen": resumen, "dias_parquet_b64": base64.b64encode(buf.getvalue()).decode()}
+    return MARCA + json.dumps(datos, allow_nan=False)
+
+
+def desempaquetar(stdout: str) -> tuple[bytes, dict]:
+    lineas = [x for x in stdout.splitlines() if x.startswith(MARCA)]
+    if len(lineas) != 1:
+        raise RuntimeError("El subproceso no devolvió un resultado")
+    datos = json.loads(lineas[0][len(MARCA) :])
+    return base64.b64decode(datos["dias_parquet_b64"]), datos["resumen"]
+
+
+def _ejecutar(a) -> str:
     origen = _comprobar_origen(a.src)
     from marea.data.loader import _isolated_vault_access
     from marea.forecast.combinado import validar
@@ -346,8 +359,7 @@ def main(argv: list[str] | None = None) -> int:
 
         inspect.getsource(provenance.range_problems)
         parches = permitir_entrenamiento_en_apertura()  # guarda conocida por hash
-        print(json.dumps({"origen": origen, "config": cfg.get("nombre"), "parches": parches}))
-        return 0
+        return json.dumps({"origen": origen, "config": cfg.get("nombre"), "parches": parches})
 
     zones = load_zones()
     desde, hasta = date.fromisoformat(a.desde), date.fromisoformat(a.hasta)
@@ -356,10 +368,36 @@ def main(argv: list[str] | None = None) -> int:
             out = ejecutar_tramo(cfg, zones=zones, desde=desde, hasta=hasta, rol=a.rol)
     else:
         out = ejecutar_tramo(cfg, zones=zones, desde=desde, hasta=hasta, rol=a.rol)
-    a.salida.mkdir(parents=True, exist_ok=True)
-    out["dias"].to_parquet(a.salida / "dias.parquet", index=False)
-    resumen = {**out["resumen"], "origen_codigo": origen}
-    (a.salida / "resumen.json").write_text(json.dumps(resumen, indent=2), encoding="utf-8")
+    return empaquetar(out["dias"], {**out["resumen"], "origen_codigo": origen})
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Todo en memoria; el resultado sale al final por la salida estándar (tubería del padre)
+    en una línea con ``MARCA``. El padre ignora cualquier otra línea (p. ej. del resolvedor) y
+    nunca la muestra. No se redirigen descriptores: pyomo captura los suyos y se bloquearía.
+    Con ``--apertura``, un error solo deja en la salida de errores el tipo y la ubicación
+    (nunca el mensaje)."""
+    p = argparse.ArgumentParser(prog="caja_runner")
+    p.add_argument("--src", required=True, type=Path)
+    p.add_argument("--config", required=True, type=Path)
+    p.add_argument("--desde")
+    p.add_argument("--hasta")
+    p.add_argument("--rol", default="dev")
+    p.add_argument("--apertura", default=None, help="Hash de la apertura (solo en la caja).")
+    p.add_argument("--comprobar", action="store_true", help="Solo importa y valida.")
+    a = p.parse_args(argv)
+
+    try:
+        linea = _ejecutar(a)
+    except BaseException as exc:
+        if not a.apertura:
+            raise
+        tb = traceback.extract_tb(exc.__traceback__)
+        donde = f"{Path(tb[-1].filename).name}:{tb[-1].name}:{tb[-1].lineno}" if tb else "?"
+        os.write(2, f"{type(exc).__name__} en {donde}\n".encode())
+        os._exit(3)
+    sys.stdout.write("\n" + linea + "\n")
+    sys.stdout.flush()
     return 0
 
 

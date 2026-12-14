@@ -7,17 +7,21 @@ Qué hace, en orden (todo fijado antes de abrir, nada se elige a la vista del re
    nunca consume la apertura): configuración del candidato en ``vivo/versiones.yaml`` y en
    su etiqueta, secreto de la semilla ``caja``, perfil de consumo, cobertura COMPLETA de la
    verdad y de las previsiones de todos los días de la caja, y ``auditar_serie`` (columnas,
-   nulos/NaN, rejilla, disponibilidad en cada tau: SOLO pasa/falla, nunca valores ni
+   nulos/NaN/±inf, rejilla, disponibilidad en cada tau: SOLO pasa/falla, nunca valores ni
    recuentos), escritura en ``reports/caja`` y que el código congelado importa, valida su
    configuración y tiene una guarda conocida por hash (subproceso ``--comprobar``).
 2. **Ejecución** (``evaluador_caja_v1``, dentro de ``_isolated_vault_access``): ``git
    worktree`` del commit del candidato, comprobación de su árbol y subproceso con el código
-   CONGELADO (``caja_runner``): líneas A, B, C, C2, E y D día a día sobre toda la caja.
-3. **Informe** (``informe``): cifras pre-registradas, agregadas; ``dias.parquet`` se guarda
-   en ``reports/caja/<candidato>/`` y su sha256 entra en el informe.
+   CONGELADO (``caja_runner``): líneas A, B, C, C2, E y D día a día sobre toda la caja. El
+   subproceso no escribe nada: devuelve los costes diarios por la tubería.
+3. **Informe** (``informe``): cifras pre-registradas, agregadas, en memoria. El sha256 de
+   ``dias.parquet`` entra en el informe; ``vault.execute_opening`` lo registra en el log y
+   SOLO DESPUÉS ``publicar`` escribe ``reports/caja/<candidato>/``.
 
 Un fallo técnico sin informe no consume la apertura: ``vault.execute_opening`` registra solo
-el tipo y la ubicación del error y la misma solicitud puede reintentarse.
+el tipo y la ubicación del error y la misma solicitud puede reintentarse si las ``huellas``
+fijadas en la solicitud siguen iguales. Si falla la escritura tras el registro, ``marea vault
+recuperar`` regenera los archivos sin contar como apertura.
 
 ``reproducir_desarrollo`` ejecuta EXACTAMENTE el mismo camino (worktree + subproceso +
 consumo generado) sobre un tramo de Desarrollo y lo compara con los costes diarios
@@ -27,13 +31,15 @@ registrados de un experimento: es la prueba del evaluador sin tocar la caja.
 from __future__ import annotations
 
 import hashlib
+import hmac
+import io
 import json
 import os
-import shutil
+import secrets
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
@@ -211,6 +217,10 @@ def _archivos(root: Path, serie: str, inicio: pd.Timestamp, fin: pd.Timestamp) -
     ]
 
 
+FALLO_NAN = "nulos o NaN en columnas requeridas"
+FALLO_TIEMPOS_NULOS = "nulos en ts_utc o available_at"
+
+
 def auditar_serie(
     serie: str,
     paso: int,
@@ -224,7 +234,8 @@ def auditar_serie(
     las comprobaciones que fallan: nunca valores ni recuentos.
 
     - columnas requeridas en todas las particiones desde ``historia`` (esquema);
-    - sin nulos ni NaN en las columnas requeridas, ``ts_utc`` y ``available_at``;
+    - ``ts_utc`` y ``available_at`` sin nulos; columnas requeridas sin nulos/NaN y sin
+      ±inf (fallos distintos: en un respaldo solo los NaN de valores son aviso);
     - instantes alineados con la rejilla del paso (y resolución de 15 min en OMIE);
     - disponibilidad en tau de cada horizonte (``HORIZONTES``; previsiones: 1 y 2; el
       horizonte 2 no se exige al primer día, que se decide antes del tramo).
@@ -249,9 +260,15 @@ def auditar_serie(
     )
     ts = pd.to_datetime(df["ts_utc"], utc=True)
     df = df[(ts >= inicio) & (ts < fin)]
-    if df.isna().any().any():
-        fallos.append("nulos o NaN en columnas requeridas")
+    if df[["ts_utc", "available_at"]].isna().any().any():
+        fallos.append(FALLO_TIEMPOS_NULOS)
         df = df.dropna(subset=["ts_utc", "available_at"])
+    valores = df[cols]
+    if valores.isna().any().any():
+        fallos.append(FALLO_NAN)
+    numericas = valores.select_dtypes("number").to_numpy(dtype=float)
+    if np.isinf(numericas).any():
+        fallos.append("valores ±inf en columnas requeridas")
     ts = pd.to_datetime(df["ts_utc"], utc=True)
     if ((ts.dt.minute % paso) != 0).any() or (ts.dt.second != 0).any():
         fallos.append("instantes fuera de la rejilla")
@@ -269,6 +286,13 @@ def auditar_serie(
         if tarde.any():
             fallos.append(f"no disponible a tiempo en el horizonte {h}")
     return fallos
+
+
+def bloqueantes(fallos: list[str], *, respaldo: bool) -> list[str]:
+    """Fallos que impiden abrir. En una previsión de RESPALDO solo los NaN de valores son
+    aviso (solo rellena huecos de la principal y un NaN no rellena nada); rejilla,
+    disponibilidad, ±inf, tiempos nulos o columnas ausentes SÍ bloquean."""
+    return [f for f in fallos if not respaldo or f != FALLO_NAN]
 
 
 def validar_perfil(path: Path) -> list[str]:
@@ -312,8 +336,6 @@ def precomprobar(
     if not os.environ.get(SECRETO):
         problemas.append(f"falta {SECRETO} en el entorno (semilla del cliente de la caja)")
     problemas += validar_perfil(root / PERFIL)
-    if (REPORTS_DIR / "caja" / etiqueta).exists():
-        problemas.append(f"ya existe {(REPORTS_DIR / 'caja' / etiqueta).as_posix()}")
     requeridas = series_requeridas(cfg)
     respaldo = series_respaldo(cfg)
     cob = cobertura_caja(zones, requeridas, root)
@@ -321,10 +343,7 @@ def precomprobar(
     for serie, c in cob.items():
         fallos = []
         if c["dias_incompletos"]:
-            fallos.append(
-                f"{c['dias_incompletos']} días de la caja incompletos "
-                f"(primero {c['primer_incompleto']})"
-            )
+            fallos.append(f"días de la caja incompletos desde {c['primer_incompleto']}")
         fallos += auditar_serie(
             serie,
             requeridas[serie],
@@ -333,9 +352,7 @@ def precomprobar(
             historia=zones.zonas["pre_entrenamiento"].start_utc,
             root=root,
         )
-        bloquean = [
-            f for f in fallos if serie not in respaldo or f == "columnas requeridas ausentes"
-        ]
+        bloquean = bloqueantes(fallos, respaldo=serie in respaldo)
         problemas += [f"{serie}: {f}" for f in bloquean]
         avisos += [f"{serie} (respaldo): {f}" for f in fallos if f not in bloquean]
         fuentes[serie] = "falla" if bloquean else ("aviso" if fallos else "ok")
@@ -359,10 +376,11 @@ def precomprobar(
         "evaluador": NOMBRE,
         "config": cand.config,
         "config_sha256": cand.config_sha256,
-        "cobertura": {s: c["dias"] - c["dias_incompletos"] for s, c in cob.items()},
+        # Solo fechas (metadatos de ts_utc), ningún recuento.
+        "cobertura": {s: c["ultimo_completo"] for s, c in cob.items()},
         "fuentes": fuentes,
         "avisos": avisos,
-        "dias_caja": next(iter(cob.values()))["dias"],
+        "dias_caja": _dias_caja(zones),
     }
 
 
@@ -394,8 +412,12 @@ def _comprobar_arbol(wt: Path, arbol: str) -> None:
         raise ProtocolError(f"El worktree no tiene el árbol del candidato ({real[:10]})")
 
 
-def _runner(wt: Path, config: str, args: list[str], *, timeout: int) -> str:
-    """Ejecuta ``caja_runner`` con el código del worktree (``python -c <fuente>``)."""
+def _runner(wt: Path, config: str, args: list[str], *, timeout: int, sanear: bool = False) -> str:
+    """Ejecuta ``caja_runner`` con el código del worktree (``python -c <fuente>``).
+
+    El resultado llega por la tubería de la salida estándar (en memoria, nunca en disco).
+    ``sanear`` (la caja): un fallo no lleva nada de la salida de errores del subproceso.
+    """
     fuente = Path(caja_runner.__file__).read_text(encoding="utf-8")
     env = {
         **os.environ,
@@ -423,7 +445,8 @@ def _runner(wt: Path, config: str, args: list[str], *, timeout: int) -> str:
             timeout=timeout,
         )
     if proc.returncode != 0:
-        # Solo la cola del error: la traza no lleva valores de datos.
+        if sanear:
+            raise RuntimeError(f"caja_runner terminó con el código {proc.returncode}")
         raise RuntimeError(f"caja_runner falló: {proc.stderr.strip()[-800:]}")
     return proc.stdout
 
@@ -435,20 +458,21 @@ def correr_candidato(
     desde: date,
     hasta: date,
     rol: str,
-    salida: Path,
     apertura: str | None = None,
-) -> tuple[pd.DataFrame, dict, str]:
-    """Costes diarios del candidato congelado en [desde, hasta]. Escribe ``salida/dias.parquet``."""
+) -> tuple[pd.DataFrame, dict, bytes]:
+    """Costes diarios del candidato congelado en [desde, hasta], TODO en memoria.
+
+    Devuelve la tabla, el resumen del subproceso y los bytes exactos de ``dias.parquet``
+    (su sha256 es el que se registra). Nada se escribe en disco.
+    """
     with worktree(repo, cand.commit) as wt:
         _comprobar_arbol(wt, cand.arbol)
         args = ["--desde", str(desde), "--hasta", str(hasta), "--rol", rol]
-        args += ["--salida", str(salida)]
         if apertura:
             args += ["--apertura", apertura]
-        _runner(wt, cand.config, args, timeout=TIMEOUT_S)
-    dias = pd.read_parquet(salida / "dias.parquet")
-    resumen = json.loads((salida / "resumen.json").read_text(encoding="utf-8"))
-    return dias, resumen, provenance.file_sha256(salida / "dias.parquet")
+        salida = _runner(wt, cand.config, args, timeout=TIMEOUT_S, sanear=bool(apertura))
+    parquet, resumen = caja_runner.desempaquetar(salida)
+    return pd.read_parquet(io.BytesIO(parquet)), resumen, parquet
 
 
 # --- informe (cifras pre-registradas) -----------------------------------------------------------
@@ -479,8 +503,8 @@ def informe(dias: pd.DataFrame, p: ParametrosPromocion | None = None) -> dict:
     p = p or ParametrosPromocion()
     dias = dias.sort_values("dia").reset_index(drop=True)
     lineas = list(caja_runner.LINEAS)
-    if dias[lineas].isna().any().any() or not len(dias):
-        raise ProtocolError("Costes diarios vacíos o con huecos")
+    if not len(dias) or not np.isfinite(dias[lineas].to_numpy(dtype=float)).all():
+        raise ProtocolError("Costes diarios vacíos, con huecos o no finitos")
     totales = {c: float(dias[c].sum()) for c in lineas}
     ref = comparador(totales)
     d = (dias[ref] - dias["D"]).to_numpy(dtype=float)  # > 0: D ahorra frente a C*
@@ -518,8 +542,58 @@ def _dias_caja(zones: Zones) -> int:
     return (v.fin - v.inicio).days + 1
 
 
-def evaluador_caja_v1(ctx, *, repo: Path | None = None, informes: Path | None = None) -> dict:
-    """Evaluador real de la caja. Solo corre dentro de la apertura (``_isolated_vault_access``)."""
+@dataclass(frozen=True)
+class Evaluacion:
+    """Resultado de un evaluador con archivos: el informe va al ``vault_log`` ANTES de que
+    ``publicar`` escriba nada en disco (``vault.execute_opening``)."""
+
+    informe: dict
+    publicar: Callable[[dict], Path]
+
+
+def carpeta_informe(informes: Path, etiqueta: str) -> Path:
+    return Path(informes) / "caja" / etiqueta
+
+
+def _escribir(path: Path, datos: bytes) -> None:
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_bytes(datos)
+    os.replace(tmp, path)  # sustituye una versión anterior si la hubiera
+
+
+def publicar(informes: Path, informe_log: dict, parquet: bytes | None = None) -> Path:
+    """Escribe ``reports/caja/<candidato>/`` a partir del informe REGISTRADO en el log.
+
+    Sin ``parquet``, solo restaura ``informe.json`` si el ``dias.parquet`` presente tiene el
+    sha256 registrado. Un directorio previo nunca bloquea: los archivos se sustituyen.
+    """
+    salida = carpeta_informe(informes, informe_log["candidato"]["etiqueta"])
+    salida.mkdir(parents=True, exist_ok=True)
+    dias = salida / "dias.parquet"
+    if parquet is not None:
+        if hashlib.sha256(parquet).hexdigest() != informe_log["dias_sha256"]:
+            raise ProtocolError("dias.parquet no coincide con el sha256 registrado")
+        _escribir(dias, parquet)
+    elif not dias.is_file() or provenance.file_sha256(dias) != informe_log["dias_sha256"]:
+        raise ProtocolError("dias.parquet falta o no coincide con el sha256 registrado")
+    texto = json.dumps(informe_log, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+    _escribir(salida / "informe.json", texto.encode("utf-8"))
+    return salida
+
+
+def dias_publicados(informes: Path, informe_log: dict) -> bool:
+    """¿Está ya en disco ``dias.parquet`` con el sha256 registrado?"""
+    dias = carpeta_informe(informes, informe_log["candidato"]["etiqueta"]) / "dias.parquet"
+    return dias.is_file() and provenance.file_sha256(dias) == informe_log["dias_sha256"]
+
+
+def evaluador_caja_v1(ctx, *, repo: Path | None = None, informes: Path | None = None):
+    """Evaluador real de la caja. Solo corre dentro de la apertura (``_isolated_vault_access``).
+
+    No escribe NADA en disco: el subproceso devuelve los costes diarios por la tubería y aquí
+    se calcula el informe en memoria. ``vault.execute_opening`` lo registra en el log y solo
+    después llama a ``publicar``.
+    """
     exigir_sin_entrenamiento_vivo(NOMBRE)
     apertura = _VAULT_GRANT.get()
     if apertura is None:
@@ -532,58 +606,114 @@ def evaluador_caja_v1(ctx, *, repo: Path | None = None, informes: Path | None = 
     zonas_sha = comprobar_zonas(repo, cand)
     zones = ctx.zones
     v = zones.vault
-    salida = informes / "caja" / ctx.candidato
-    if salida.exists():
-        raise ProtocolError(f"{salida} ya existe: la caja solo se evalúa una vez")
-    # Todo se prepara en una carpeta de trabajo y se publica al final con un solo rename: un
-    # fallo técnico no deja restos y la misma solicitud puede reintentarse.
-    salida.parent.mkdir(parents=True, exist_ok=True)
-    trabajo = Path(tempfile.mkdtemp(prefix=f".{ctx.candidato}-", dir=salida.parent))
-    try:
-        dias, res, sha = correr_candidato(
-            repo, cand, desde=v.inicio, hasta=v.fin, rol="caja", salida=trabajo, apertura=apertura
-        )
-        if len(dias) != _dias_caja(zones):
-            raise ProtocolError("No se evaluaron todos los días de la caja")
-        out = {
-            "evaluador": NOMBRE,
-            "aviso": AVISO,
-            "declaraciones": list(DECLARACIONES),
-            "candidato": {
-                "etiqueta": cand.etiqueta,
-                "commit": cand.commit,
-                "arbol": cand.arbol,
-                "config": cand.config,
-                "config_sha256": cand.config_sha256,
-            },
-            "evaluador_commit": gitutil.head_commit(repo),
-            "zonas_sha256": zonas_sha,
-            "banco_sha256": res["banco_sha256"],
-            "rango": [str(v.inicio), str(v.fin)],
-            "dias_evaluados": len(dias),
-            **informe(dias),
-            "coste_total_con_liquidacion_eur": {
-                k: _r(x, 2) for k, x in res["coste_total_con_liquidacion_eur"].items()
-            },
-            "respaldos": res["respaldos"],
-            "ajustes_modelo": res["ajustes_modelo"],
-            "ve_incumplida_kwh": _r(res["ve_incumplida_kwh"], 3),
-            "parches": res["parches"],
-            "datos_sha256": res["datos_sha256"],
-            "dias_parquet": salida.relative_to(informes.parent).as_posix() + "/dias.parquet",
-            "dias_sha256": sha,
-            "segundos": res["segundos"],
-            "memoria_pico_mb": res.get("memoria_pico_mb"),
-        }
-        canonical(out)  # serializable antes de publicar nada
-        (trabajo / "resumen.json").unlink()
-        (trabajo / "informe.json").write_text(
-            json.dumps(out, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-        )
-        os.replace(trabajo, salida)
-    finally:
-        shutil.rmtree(trabajo, ignore_errors=True)
-    return out
+    dias, res, parquet = correr_candidato(
+        repo, cand, desde=v.inicio, hasta=v.fin, rol="caja", apertura=apertura
+    )
+    if len(dias) != _dias_caja(zones):
+        raise ProtocolError("No se evaluaron todos los días de la caja")
+    salida = carpeta_informe(informes, ctx.candidato)
+    out = {
+        "evaluador": NOMBRE,
+        "aviso": AVISO,
+        "declaraciones": list(DECLARACIONES),
+        "candidato": {
+            "etiqueta": cand.etiqueta,
+            "commit": cand.commit,
+            "arbol": cand.arbol,
+            "config": cand.config,
+            "config_sha256": cand.config_sha256,
+        },
+        "evaluador_commit": gitutil.head_commit(repo),
+        "zonas_sha256": zonas_sha,
+        "banco_sha256": res["banco_sha256"],
+        "rango": [str(v.inicio), str(v.fin)],
+        "dias_evaluados": len(dias),
+        **informe(dias),
+        "coste_total_con_liquidacion_eur": {
+            k: _r(x, 2) for k, x in res["coste_total_con_liquidacion_eur"].items()
+        },
+        "respaldos": res["respaldos"],
+        "ajustes_modelo": res["ajustes_modelo"],
+        "ve_incumplida_kwh": _r(res["ve_incumplida_kwh"], 3),
+        "parches": res["parches"],
+        "datos_sha256": res["datos_sha256"],
+        "dias_parquet": salida.relative_to(informes.parent).as_posix() + "/dias.parquet",
+        "dias_sha256": hashlib.sha256(parquet).hexdigest(),
+        "segundos": res["segundos"],
+        "memoria_pico_mb": res.get("memoria_pico_mb"),
+    }
+    canonical(out, finito=True)  # sin NaN ni ±inf antes de devolver nada
+    return Evaluacion(out, lambda informe_log: publicar(informes, informe_log, parquet))
+
+
+def _sha_archivo_en_rango(f: Path, fin: pd.Timestamp) -> str:
+    """Bytes del archivo; si la partición cruza ``fin`` (el vivo sigue añadiendo filas del
+    puente al mismo mes), solo las filas con ``ts_utc < fin``, en orden canónico. Nada se
+    muestra: solo sale el hash."""
+    if f.stem < _mes_local(fin - pd.Timedelta(microseconds=1)):
+        return provenance.file_sha256(f)
+    df = pd.read_parquet(f)
+    df = df[pd.to_datetime(df["ts_utc"], utc=True) < fin]
+    df = df[sorted(df.columns)].sort_values(sorted(df.columns), kind="mergesort")
+    filas = pd.util.hash_pandas_object(df, index=False).to_numpy()
+    return hashlib.sha256(filas.tobytes()).hexdigest()
+
+
+def _mes_local(ts: pd.Timestamp) -> str:
+    return ts.tz_convert("Europe/Madrid").strftime("%Y-%m")
+
+
+def manifiesto_entradas(cfg: dict, zones: Zones, root: Path) -> dict:
+    """Hash de las entradas de datos (histórico + caja) de todas las series que lee el
+    candidato: un hash por archivo, combinados en orden. Solo hashes, nunca valores."""
+    inicio = zones.zonas["pre_entrenamiento"].start_utc
+    fin = zones.vault.end_utc
+    h = hashlib.sha256()
+    n = 0
+    for serie in sorted(series_requeridas(cfg)):
+        for f in _archivos(root, serie, inicio, fin):
+            rel = f.relative_to(root).as_posix()
+            h.update(f"{rel}\0{_sha_archivo_en_rango(f, fin)}\n".encode())
+            n += 1
+    return {"sha256": h.hexdigest(), "archivos": n}
+
+
+def huellas(
+    repo: Path,
+    etiqueta: str,
+    *,
+    zones_path: Path = ZONES_PATH,
+    root: Path | None = None,
+    sal: str | None = None,
+) -> dict:
+    """Lo que fija la solicitud y deben repetir los reintentos y ``vault recuperar``: árbol
+    del candidato, entradas de datos, semilla secreta (HMAC con sal, nunca el secreto),
+    perfil de consumo y ``requirements.lock`` del evaluador."""
+    zones = load_zones(zones_path)
+    root = Path(root) if root is not None else DATA_ROOT
+    cand = candidato(repo, etiqueta)
+    cfg = yaml.safe_load(gitutil.file_bytes_at(repo, cand.commit, cand.config).decode("utf-8"))
+    secreto = os.environ.get(SECRETO)
+    if not secreto:
+        raise ProtocolError(f"falta {SECRETO} en el entorno (semilla del cliente de la caja)")
+    sal = sal or secrets.token_hex(16)
+    perfil = root / PERFIL
+    lock = Path(repo) / "requirements.lock"
+    return {
+        "arbol_candidato": cand.arbol,
+        "entradas": manifiesto_entradas(cfg, zones, root),
+        "semilla": {
+            "sal": sal,
+            "hmac_sha256": hmac.new(sal.encode(), secreto.encode(), hashlib.sha256).hexdigest(),
+        },
+        "perfil_sha256": provenance.file_sha256(perfil) if perfil.is_file() else None,
+        "requirements_lock_sha256": provenance.file_sha256(lock) if lock.is_file() else None,
+    }
+
+
+def huellas_apertura(vctx, etiqueta: str, sal: str | None = None) -> dict:
+    """Gancho de ``vault`` (solicitud, reintentos y recuperación)."""
+    return huellas(vctx.repo, etiqueta, zones_path=vctx.zones_path, sal=sal)
 
 
 def precomprobar_apertura(vctx, etiqueta: str) -> dict:
@@ -622,10 +752,7 @@ def reproducir_desarrollo(
     if hasta > zones.zonas["desarrollo"].fin:
         raise ProtocolError("El ensayo no puede pasar de Desarrollo")
     viejo = _dias(registry, exp_id, informes.parent)
-    with tempfile.TemporaryDirectory(prefix="marea-ensayo-") as tmp:
-        nuevo, res, _ = correr_candidato(
-            repo, cand, desde=desde, hasta=hasta, rol="dev", salida=Path(tmp)
-        )
+    nuevo, res, _ = correr_candidato(repo, cand, desde=desde, hasta=hasta, rol="dev")
     return comparar_ensayo(nuevo, viejo, comparar_desde, lineas) | {
         "candidato": cand.etiqueta,
         "commit": cand.commit,
@@ -653,25 +780,36 @@ def comparar_ensayo(
     if len(b) != len(a) or not len(a):
         raise ProtocolError("El experimento registrado no tiene los mismos días que el ensayo")
     cols = [c for c in lineas if c in b.columns]
-    dif = (a[cols] - b[cols]).abs()
+    firmada = a[cols] - b[cols]
+    dif = firmada.abs()
+    # Qué días se salen: fecha y diferencia (nunca niveles de coste).
+    fuera = [
+        {"dia": str(d), "linea": c, "dif_eur": round(float(firmada.at[d, c]), 4)}
+        for c in cols
+        for d in dif.index[dif[c] > TOLERANCIA_EUR_DIA]
+    ]
     return {
         "dias_comparados": len(a),
         "tolerancia_eur_dia": TOLERANCIA_EUR_DIA,
         "max_dif_eur_dia": {c: float(dif[c].max()) for c in cols},
         "dif_media_eur_dia": {c: float((a[c] - b[c]).mean()) for c in cols},
         "dias_fuera_de_tolerancia": {c: int((dif[c] > TOLERANCIA_EUR_DIA).sum()) for c in cols},
+        "detalle_fuera_de_tolerancia": fuera[:20],
         "coincide": bool((dif <= TOLERANCIA_EUR_DIA).all().all()),
     }
 
 
 __all__ = [
     "NOMBRE",
+    "Evaluacion",
     "candidato",
     "cobertura_caja",
     "comparar_ensayo",
     "evaluador_caja_v1",
+    "huellas",
     "informe",
     "precomprobar",
+    "publicar",
     "reproducir_desarrollo",
     "series_requeridas",
 ]

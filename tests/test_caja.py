@@ -180,6 +180,7 @@ def test_precomprobacion_en_paso_2_deja_la_solicitud_pendiente(ctx, monkeypatch)
 
     monkeypatch.setattr(caja, "precomprobar_apertura", pre)
     monkeypatch.setitem(vault.EVALUADORES, "caja_v1", lambda c: {"ok": 1})
+    monkeypatch.setattr(caja, "huellas_apertura", lambda v, e, sal: {"semilla": {"sal": "s"}})
     entry = _request(ctx, evaluador="caja_v1")
     assert entry["datos"]["precomprobacion"] == {"evaluador": "caja_v1"}
     commit_all(ctx.repo, "solicitud")
@@ -384,6 +385,10 @@ def _prevision_prueba(root, *, rompe: str | None = None) -> None:
     df = pd.concat(partes, ignore_index=True)
     if rompe == "nan":
         df.loc[500, "temperature_2m"] = np.nan
+    elif rompe == "inf":
+        df.loc[500, "temperature_2m"] = -np.inf
+    elif rompe == "tiempo":
+        df.loc[500, "available_at"] = pd.NaT
     elif rompe == "rejilla":
         df.loc[500, "ts_utc"] += pd.Timedelta("7min")
     elif rompe == "tarde":
@@ -404,6 +409,8 @@ def _prevision_prueba(root, *, rompe: str | None = None) -> None:
     [
         (None, []),
         ("nan", ["nulos o NaN en columnas requeridas"]),
+        ("inf", ["valores ±inf en columnas requeridas"]),
+        ("tiempo", ["nulos en ts_utc o available_at"]),
         ("rejilla", ["instantes fuera de la rejilla"]),
         ("tarde", ["no disponible a tiempo en el horizonte 1"]),
         ("columna", ["columnas requeridas ausentes"]),

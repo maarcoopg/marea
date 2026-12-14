@@ -395,6 +395,29 @@ def vault_open(
     typer.echo(f"Apertura ejecutada. Informe: {result['datos']['informe']}")
 
 
+@vault_app.command("recuperar")
+def vault_recuperar(ctx: typer.Context) -> None:
+    """Regenera los archivos de la última apertura desde vault_log. NO cuenta como apertura.
+
+    Si ``dias.parquet`` ya está con su sha256, solo restaura ``informe.json``. Si no, pide la
+    frase y re-ejecuta la evaluación (mismas huellas); solo publica si el sha256 coincide.
+    """
+    from marea.protocol import caja
+
+    vctx = vault.VaultContext(ctx.obj.raiz, ctx.obj.registry, ctx.obj.zonas)
+    try:
+        par = vault.ultimo_resultado(vctx.registry)
+        frase = None
+        if par is not None and not caja.dias_publicados(
+            ctx.obj.informes, par[1]["datos"]["informe"]
+        ):
+            frase = typer.prompt("Frase de paso", hide_input=True)
+        entry = vault.recover_opening(vctx, frase=frase, informes=ctx.obj.informes)
+    except ProtocolError as exc:
+        raise _fail(exc) from exc
+    typer.echo(f"Archivos recuperados ({entry['datos']['modo']}); no consume apertura.")
+
+
 @vault_app.command("precomprobar")
 def vault_precomprobar(
     ctx: typer.Context,
