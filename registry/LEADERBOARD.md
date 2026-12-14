@@ -26,4 +26,22 @@ Generado por `marea` a partir de `registry/experiments.jsonl`. No editar a mano.
 | EXP-0003 | E2 | 7.61 | 8.72 | 5466 | 80.6% | 19.5 | 0.120 | -0.005 | 0.157 | no: efecto 0.066 EUR/día <= mínimo 0.500 |
 | EXP-0004 | E3 | 7.87 | 8.88 | 5604 | 82.6% | 17.6 | 0.120 | -0.005 | 0.157 | no: efecto 0.274 EUR/día <= mínimo 0.500 |
 
-SPA de Hansen (descriptivo, no es puerta) en la última promoción: p = 0.000 con 3 candidatos frente al campeón.
+SPA de Hansen (descriptivo, no es puerta) en la última promoción: p < 1/2000 (0/2000 excedencias), con 3 candidatos frente al campeón.
+
+## Verificaciones (re-ejecución con el código actual; no cuentan en N)
+
+| ID | Fecha (UTC) | Commit | Coincide | Máx. dif. D EUR/día | Máx. dif. fijas EUR/día | Ahorro total EUR/día (registrado -> ahora) |
+|---|---|---|---|---:|---:|---|
+| EXP-0001 | 2026-12-14T16:48:50Z | 3b3815d3c7 | sí | 0.0000 | 0.0000 | 6.422 -> 6.422 |
+| EXP-0002 | 2026-12-14T16:57:25Z | 869903bf1e | sí | 0.0000 | 0.0000 | 8.153 -> 8.153 |
+| EXP-0003 | 2026-12-14T16:57:42Z | 869903bf1e | sí | 0.0000 | 0.0000 | 8.219 -> 8.219 |
+| EXP-0004 | 2026-12-14T16:58:22Z | 869903bf1e | sí | 0.0000 | 0.0000 | 8.427 -> 8.427 |
+
+## Análisis de diagnóstico (no son candidatos; no cuentan en N)
+
+| Análisis | Variante (perfecta) | Ahorro Dev-A EUR/día | Ahorro Dev-B EUR/día | Fracción vs E | Commit |
+|---|---|---:|---:|---:|---|
+| oraculos-E1 | fv | 7.97 | 9.05 | 84.0% | 869903bf1e |
+| oraculos-E1 | precio | 8.36 | 9.23 | 86.6% | 869903bf1e |
+| oraculos-E1 | series | 9.38 | 10.49 | 98.0% | 869903bf1e |
+| oraculos-E1 | consumo | 7.72 | 8.92 | 82.2% | 869903bf1e |
