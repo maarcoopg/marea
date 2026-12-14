@@ -196,8 +196,17 @@ def planificar(
             pend[j] = energia - entregado
 
     dt = DT_H
+    # Base de peajes y cargos = la de la liquidación. Escenario rd1063: la importación que
+    # carga la batería está exenta -> base = max(imp - carga, 0) (convexo: variable q).
+    if banco.precios.carga_bateria_sin_peajes:
+        m.q = pyo.Var(m.T, bounds=(0, None))
+        m.c_q = pyo.Constraint(m.T, rule=lambda m, t: m.q[t] >= m.imp[t] - m.ch[t])
+        base_peaje = m.q
+    else:
+        base_peaje = m.imp
     coste = sum(
-        dt * (ent.p_compra[t] * m.imp[t] - ent.p_exc[t] * m.exp[t])
+        dt * (ent.p_energia[t] * m.imp[t] + ent.peaje[t] * base_peaje[t])
+        - dt * ent.p_exc[t] * m.exp[t]
         + dt * bat.coste_desgaste_eur_kwh * m.dis[t]
         for t in range(n)
     )
@@ -235,8 +244,17 @@ def planificar(
     # Diagnóstico (no son consignas): flujos de red y FV previstos por el plan.
     cons["plan_imp_kw"], cons["plan_exp_kw"], cons["plan_fv_kw"] = imp, exp, val(m.pvu)
     cons["fv_prevista_kw"] = ent.fv_kw  # el recorte de FV sí es consigna (ControladorPlan)
+    base_p = np.maximum(imp - ch, 0.0) if banco.precios.carga_bateria_sin_peajes else imp
     coste_d = float(
-        (dt * (ent.p_compra * imp - ent.p_exc * exp + bat.coste_desgaste_eur_kwh * dis))[:nd].sum()
+        (
+            dt
+            * (
+                ent.p_energia * imp
+                + ent.peaje * base_p
+                - ent.p_exc * exp
+                + bat.coste_desgaste_eur_kwh * dis
+            )
+        )[:nd].sum()
     )
     holg = float(sum(pyo.value(m.s_imp[t]) for t in range(n)))
     holg += float(sum(pyo.value(m.s_ve[j]) for j in J))

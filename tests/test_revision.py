@@ -167,3 +167,13 @@ def test_3_sin_carga_y_descarga_simultaneas_con_precio_muy_negativo(solo_bateria
     plan, _, real = _plan_y_ejecucion(solo_bateria, ent, solo_bateria.cliente.bateria.e_max)
     assert plan.simultaneidad_kwh < 1e-6
     assert real == pytest.approx(plan.coste_previsto, abs=1e-6)
+
+
+def test_8_rd1063_misma_base_de_peajes_en_plan_y_liquidacion():
+    banco = _sin_cargas(load_banco("mixto", escenario="rd1063"))
+    omie = np.full(96, 0.03)
+    omie[72:88] = 0.20  # punta de tarde: compensa cargar de noche
+    ent = _ent(banco, date(2025, 1, 8), omie=omie, base=30.0)
+    plan, reg, real = _plan_y_ejecucion(banco, ent, banco.cliente.bateria.e_min)
+    assert reg["carga_kw"].sum() > 0  # carga de la red (exenta de peajes en este escenario)
+    assert real == pytest.approx(plan.coste_previsto, abs=1e-6)
