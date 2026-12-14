@@ -20,8 +20,8 @@ Generado por `marea` a partir de `registry/experiments.jsonl`. No editar a mano.
 
 ## Resultados en Desarrollo (exploratorio; cliente HIPOTÉTICO y SIMULADO)
 
-- Experimentos con resultado: **7** (de N = 9)
-- Campeón vigente: **EXP-0002**
+- Experimentos con resultado: **9** (de N = 9)
+- Campeón vigente: **EXP-0008**
 - Ahorro = coste(C*) - coste(D), C* = la mejor de C y C2 en cada periodo; EUR sin impuestos ni término de potencia. Fracción = ahorro(D) / ahorro(E) (E = oráculo del horizonte, no es un techo global).
 
 | ID | Nombre | Ahorro Dev-A EUR/día | Ahorro Dev-B EUR/día | Ahorro total EUR | Fracción vs E | MAE precio D+1 EUR/MWh | nMAE FV | Sesgo FV | nMAE consumo | Regla | Promoción |
@@ -33,8 +33,10 @@ Generado por `marea` a partir de `registry/experiments.jsonl`. No editar a mano.
 | EXP-0005 | E4 | 7.83 | 8.84 | 5575 | 82.2% | 17.6 | 0.127 | +0.008 | 0.157 | v1 | no: efecto 0.231 EUR/día <= mínimo 0.500 |
 | EXP-0006 | E5 | 7.85 | 8.86 | 5592 | 82.4% | 17.6 | 0.127 | +0.008 | 0.132 | v1 | no: efecto 0.256 EUR/día <= mínimo 0.500 |
 | EXP-0007 | E6 | 7.83 | 8.79 | 5560 | 82.0% | 17.6 | 0.127 | +0.008 | 0.157 | v1 | no: efecto 0.209 EUR/día <= mínimo 0.500 |
+| EXP-0008 | E7 | 7.88 | 8.92 | 5621 | 82.9% | 17.6 | 0.120 | -0.005 | 0.132 | v2 | sí |
+| EXP-0009 | E8 | 7.93 | 9.01 | 5668 | 83.6% | 16.9 | 0.120 | -0.005 | 0.132 | v2 | no: efecto 0.071 EUR/día <= mínimo 0.085 |
 
-SPA de Hansen (descriptivo, no es puerta) en la última promoción: p < 1/2000 (0/2000 excedencias), con 6 candidatos frente al campeón.
+SPA de Hansen (descriptivo, no es puerta) en la última promoción: p = 30/2000 = 0.0150, con 8 candidatos frente al campeón.
 
 **Cambios de la regla de promoción** (cada candidato se evalúa con la versión vigente cuando se registró; los veredictos anteriores no cambian):
 
