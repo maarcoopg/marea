@@ -254,7 +254,8 @@ main { min-width: 0; padding: 34px clamp(18px, 3.2vw, 48px) 40px; outline: none;
 .exp-motivo.ok { color: var(--teal-t); }
 .exp-meta { font-size: 13px; color: var(--tinta-3); }
 .eventos { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 14.5px; color: var(--tinta-2); }
-.evento-datos { font: 12px var(--mono); background: var(--blanco); padding: 8px; border-radius: 8px; overflow-x: auto; }
+.evento { padding: 10px 0; border-bottom: 1px solid var(--linea); display: grid; gap: 4px; }
+.evento-mot { color: var(--tinta-2); max-width: 90ch; }
 
 /* --- en vivo --- */
 .barras-dia { margin: 0; }

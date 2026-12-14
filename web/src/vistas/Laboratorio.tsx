@@ -32,6 +32,8 @@ export function Laboratorio() {
   const hitos = lab.eventos.filter((e) => e.tipo in HITOS);
   const reglas = lab.eventos.filter((e) => e.tipo !== 'analisis' && !(e.tipo in HITOS));
   const camp = exps.find((e) => e.id === lab.campeon);
+  const codigoBase = (analisis[0]?.analisis ?? '').split('-').pop() ?? '';
+  const baseDiag = exps.find((e) => titulo(e).codigo === codigoBase) ?? camp;
 
   return (
     <article className="vista">
@@ -90,8 +92,11 @@ export function Laboratorio() {
         {reglas.length ? (
           <ul className="eventos">
             {reglas.map((e) => (
-              <li key={e.n}><span className="mono">#{e.n}</span> <b>{e.tipo.replace(/_/g, ' ')}</b> · {fecha(e.ts_utc.slice(0, 10))} · <span className="mono">{hashCorto(e.hash)}</span>
-                {e.datos && <pre className="evento-datos">{JSON.stringify(e.datos, null, 1)}</pre>}</li>
+              <li key={e.n} className="evento">
+                <p><span className="mono">#{e.n}</span> <b>{String(e.datos?.titulo ?? e.datos?.id ?? e.tipo.replace(/_/g, ' '))}</b> · {fecha(e.ts_utc.slice(0, 10))} · <span className="mono">{hashCorto(e.hash)}</span></p>
+                {e.datos?.motivo ? <p className="evento-mot">{String(e.datos.motivo)}</p> : null}
+                {e.datos?.aprobado_por ? <p className="nota">Aprobado por {String(e.datos.aprobado_por)}{e.datos.aplica_a ? `. Aplica a: ${String(e.datos.aplica_a)}` : ''}.</p> : null}
+              </li>
             ))}
           </ul>
         ) : <Aviso tono="pendiente">Ningún cambio de regla registrado todavía. Umbral de promoción vigente: {eur(exps.find((x) => x.promocion?.umbral_eur_dia)?.promocion?.umbral_eur_dia ?? null)}/día de efecto mínimo.</Aviso>}
@@ -100,12 +105,12 @@ export function Laboratorio() {
       <section className="bloque" aria-labelledby="t-diag">
         <div className="bloque-cab">
           <h2 id="t-diag">Diagnóstico: ¿qué previsión pesa más?</h2>
-          <p>El campeón con una sola serie sustituida por la real. No son candidatos ni cuentan en N: indican dónde merece la pena mejorar.</p>
+          <p>{baseDiag ? `${titulo(baseDiag).codigo} (${baseDiag.id}, campeón cuando se hizo el análisis)` : 'El campeón'} con una sola serie sustituida por la real. No son candidatos ni cuentan en N: indican dónde merece la pena mejorar.</p>
         </div>
         <table className="tabla">
           <thead><tr><th scope="col">Variante</th><th scope="col" className="n">Ahorro €/día</th><th scope="col" className="n">Fracción de E</th></tr></thead>
           <tbody>
-            {camp?.resultado && <tr className="fila-base"><td>Campeón tal cual ({titulo(camp).codigo})</td><td className="n">{num(camp.resultado.ahorro_total_eur_dia, 2)}</td><td className="n">{pct(camp.resultado.fraccion_vs_E, 1)}</td></tr>}
+            {baseDiag?.resultado && <tr className="fila-base"><td>{titulo(baseDiag).codigo} tal cual</td><td className="n">{num(baseDiag.resultado.ahorro_total_eur_dia, 2)}</td><td className="n">{pct(baseDiag.resultado.fraccion_vs_E, 1)}</td></tr>}
             {analisis.map((a) => (
               <tr key={a.n}><td>{NOMBRES[a.variante ?? ''] ?? a.variante}</td><td className="n">{num(a.ahorro_total_eur_dia ?? null, 2)}</td><td className="n">{pct(a.fraccion_vs_E ?? null, 1)}</td></tr>
             ))}

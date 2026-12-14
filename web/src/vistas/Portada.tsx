@@ -130,7 +130,7 @@ export function Portada() {
             <div className="rep-pie">
               <p><strong>{dia.titulo}.</strong> Coste del día: optimizador (D) <b className="c-bat">{eur(reg.D)}</b>, regla C* ({comp}) <b>{eur(reg[comp])}</b>, sin batería (B) {eur(reg.B)}.
                 {' '}{reg[comp] - reg.D >= 0 ? `El optimizador ahorra ${eur(reg[comp] - reg.D)} ese día.` : `Ese día el optimizador pierde ${eur(reg.D - reg[comp])} frente a la regla: también se muestran los días malos.`}</p>
-              <p className="nota">{dia.nota} Sin impuestos ni término de potencia. Campeón {dia.campeon} (E1).</p>
+              <p className="nota">{dia.nota} Sin impuestos ni término de potencia. Campeón vigente en Desarrollo: {dia.campeon}.</p>
             </div>
           )}
         </div>

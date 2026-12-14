@@ -39,10 +39,10 @@ AVISO_DEV = (
 REGISTRO = PROJECT_ROOT / "registry" / "experiments.jsonl"
 SENSIBILIDADES = PROJECT_ROOT / "src" / "marea" / "banco" / "v1" / "sensibilidades.yaml"
 DIAS_EJEMPLO = {
-    "2024-08-03": "Verano: el mejor día de D frente a C* en Desarrollo",
-    "2025-04-15": "Primavera: un día típico (ahorro cerca de la mediana)",
-    "2025-12-19": "Invierno: ahorro cerca de la mediana",
-    "2024-12-29": "Invierno festivo: el peor día de D frente a C*",
+    "2024-08-03": "Verano, sábado de mucho sol",
+    "2025-04-15": "Primavera, laborable",
+    "2025-12-19": "Invierno, laborable",
+    "2024-12-29": "Invierno, domingo festivo: D pierde frente a C*",
 }
 ARRANQUE_DIAS = 7  # días previos simulados para que el estado (SoC, frío) no parta de cero
 
@@ -297,7 +297,8 @@ def dias_ejemplo(salida: Path, lab: dict) -> list[dict]:
             }
         )
         print(
-            f"{texto}: D {cd.get(texto):.2f} (registrado {fila['D']:.2f}), {ref} {cc.get(texto):.2f}"
+            f"{texto}: D {cd.get(texto):.2f} (registrado {fila['D']:.2f}), "
+            f"{ref} {cc.get(texto):.2f}"
         )
     _json(salida / "dias.json", {"aviso": AVISO_DEV, "dias": indice})
     return indice
@@ -348,8 +349,7 @@ def ensayo_vivo(salida: Path, lab: dict) -> None:
     dias["dia"] = dias["dia"].astype(str)
     sub = dias[dias["dia"] >= "2025-12-18"].head(14)
     filas, sellos = [], []
-    n = 0
-    for _, f in sub.iterrows():
+    for n, (_, f) in enumerate(sub.iterrows(), start=1):
         for v, col in (("E1", "D"), ("C", "C"), ("C2", "C2")):
             filas.append(
                 {
@@ -362,7 +362,6 @@ def ensayo_vivo(salida: Path, lab: dict) -> None:
                     "exp_kwh": None,
                 }
             )
-        n += 1
         h = hashlib.sha256(f"ensayo|{f['dia']}|E1".encode()).hexdigest()
         sellos.append(
             {
