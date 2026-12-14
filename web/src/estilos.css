@@ -140,9 +140,9 @@ main { min-width: 0; padding: 34px clamp(18px, 3.2vw, 48px) 40px; outline: none;
 .escena.lista .escena-lienzo canvas { opacity: 1; }
 .escena-falla { position: absolute; inset: auto 16px 16px; font-size: 14px; background: var(--blanco); padding: 10px 12px; border-radius: 8px; }
 .escena-etiquetas { position: absolute; inset: 0; pointer-events: none; }
-.etq { position: absolute; left: 0; top: 0; display: grid; gap: 1px; padding: 5px 9px 6px; margin: -46px 0 0 -10px; background: rgba(251, 249, 245, .9); border-radius: 8px; box-shadow: 0 1px 2px rgba(28, 33, 31, .18); white-space: nowrap; border-left: 3px solid var(--tinta-3); will-change: transform; }
-.etq-t { font-size: 11.5px; font-weight: 600; color: var(--tinta-2); }
-.etq-v { font: 500 12.5px var(--mono); font-feature-settings: 'tnum'; }
+.etq { position: absolute; left: 0; top: 0; display: grid; gap: 0; padding: 3px 7px 4px; margin: -38px 0 0 -10px; background: rgba(251, 249, 245, .72); backdrop-filter: blur(4px); border-radius: 6px; box-shadow: none; white-space: nowrap; border-left: 3px solid var(--tinta-3); will-change: transform; }
+.etq-t { font-size: 10.5px; font-weight: 600; color: var(--tinta-3); }
+.etq-v { font: 500 11.5px var(--mono); font-feature-settings: 'tnum'; }
 .etq-fv { border-left-color: var(--ambar); }
 .etq-bat { border-left-color: var(--teal); }
 .etq-red { border-left-color: var(--coral); }

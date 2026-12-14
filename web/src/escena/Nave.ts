@@ -1,17 +1,29 @@
 import * as THREE from 'three';
 
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+
 /**
  * Nave industrial low-poly (cliente hipotético): cubierta en diente de sierra con placas,
  * cámara de frío, batería en armario, cuadro general, tres furgonetas con cargador y la
- * acometida. Las partículas recorren los caminos de la energía con densidad proporcional
- * a la potencia de cada cuarto de hora. Cámara ortográfica fija; el sol sigue la hora.
+ * acometida. La energía viaja por canalizaciones que siguen la geometría (cubierta, fachada,
+ * suelo) con pulsos de luz en el sentido del flujo; el grosor crece con los kW y el color dice
+ * de dónde viene. Los equipos muestran su estado: nivel de la batería, carga de cada
+ * furgoneta, brillo de las placas y tono de la cámara según su temperatura.
  */
 
 export type Flujos = {
   fv: number; imp: number; exp: number; carga: number; descarga: number;
   nave: number; frio: number; ve: [number, number, number];
 };
-export type EstadoNave = {hora: number; soc: number; flujos: Flujos; furgonetas: [boolean, boolean, boolean]; diaAnio: number};
+export type EstadoNave = {
+  hora: number; soc: number; flujos: Flujos; furgonetas: [boolean, boolean, boolean]; diaAnio: number;
+  /** Progreso de la carga de cada furgoneta en su sesión (0 a 1). */
+  cargaVe: [number, number, number];
+  /** Temperatura de la cámara de frío (°C). */
+  tFrio: number;
+  /** Producción FV relativa a la potencia del inversor (0 a 1). */
+  fvRel: number;
+};
 export type Ancla = {id: string; x: number; y: number};
 
 const C = {
@@ -22,36 +34,65 @@ const C = {
   ambar: 0xe9a23b, coral: 0xd2553f, teal: 0x2f8f83, tinta: 0x1c211f,
 };
 const AMBAR = new THREE.Color(C.ambar), CORAL = new THREE.Color(C.coral), TEAL = new THREE.Color(C.teal);
+const FRIO_OK = new THREE.Color(0xe3eef3), FRIO_TIBIO = new THREE.Color(0xf3dccb);
 
-type Camino = {id: string; pts: Float32Array; largo: number; pool: number; escala: number; base: number};
+const R0 = 0.1; // radio con el que se construye el cable; el shader lo ensancha según los kW
+type P3 = [number, number, number];
+type Cable = {id: string; mesh: THREE.Mesh; u: {uCol: {value: THREE.Color}; uOn: {value: number}; uR: {value: number}; uT: {value: number}; uDir: {value: number}}; escala: number};
 
-function camino(id: string, puntos: [number, number, number][], pool: number, escala: number): Omit<Camino, 'base'> {
-  const curva = new THREE.CatmullRomCurve3(puntos.map((p) => new THREE.Vector3(...p)), false, 'catmullrom', 0.2);
-  const n = 64, pts = new Float32Array((n + 1) * 3);
-  for (let i = 0; i <= n; i++) {
-    const v = curva.getPointAt(i / n);
-    pts.set([v.x, v.y, v.z], i * 3);
+/** Tramos rectos (cilindros) con rótulas (esferas); aS = distancia recorrida desde el origen. */
+function geoCable(pts: P3[]) {
+  const partes: THREE.BufferGeometry[] = [];
+  let s0 = 0;
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), d = new THREE.Vector3(), y = new THREE.Vector3(0, 1, 0);
+  const conS = (g: THREE.BufferGeometry, f: (v: THREE.Vector3) => number) => {
+    const p = g.attributes.position, arr = new Float32Array(p.count), v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) arr[i] = f(v.fromBufferAttribute(p, i));
+    g.setAttribute('aS', new THREE.BufferAttribute(arr, 1));
+    g.deleteAttribute('uv');
+    return g;
+  };
+  for (let i = 0; i < pts.length - 1; i++) {
+    a.set(...pts[i]); b.set(...pts[i + 1]);
+    const L = d.subVectors(b, a).length();
+    const ini = s0;
+    const g = new THREE.CylinderGeometry(R0, R0, L, 8, Math.max(1, Math.round(L * 2)), true);
+    g.translate(0, L / 2, 0);
+    conS(g, (v) => ini + v.y);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(y, d.clone().normalize()));
+    g.translate(a.x, a.y, a.z);
+    partes.push(g);
+    s0 += L;
+    if (i < pts.length - 2) {
+      const e = new THREE.SphereGeometry(R0, 8, 6);
+      conS(e, () => s0);
+      e.translate(b.x, b.y, b.z);
+      partes.push(e);
+    }
   }
-  return {id, pts, largo: curva.getLength(), pool, escala};
+  return mergeGeometries(partes, false)!;
 }
 
 const VERT = /* glsl */ `
-attribute float aTam; attribute vec3 aCol; attribute float aAlfa;
-varying vec3 vCol; varying float vAlfa;
-uniform float uPx;
+attribute float aS;
+uniform float uR;
+varying float vS; varying vec3 vN;
 void main() {
-  vCol = aCol; vAlfa = aAlfa;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  gl_PointSize = aTam * uPx * step(0.01, aAlfa);
+  vS = aS; vN = normal;
+  vec3 p = position + normal * (uR - ${R0.toFixed(2)});
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
 }`;
 const FRAG = /* glsl */ `
-varying vec3 vCol; varying float vAlfa;
+uniform vec3 uCol; uniform float uOn; uniform float uT; uniform float uDir;
+varying float vS; varying vec3 vN;
 void main() {
-  vec2 d = gl_PointCoord - 0.5; float r = length(d);
-  float a = smoothstep(0.5, 0.44, r) * vAlfa;
-  if (a < 0.02) discard;
-  vec3 c = mix(min(vCol * 1.2, vec3(1.0)), vCol * 0.5, smoothstep(0.3, 0.44, r));
-  gl_FragColor = vec4(c, a);
+  float luz = 0.62 + 0.38 * max(dot(normalize(vN), normalize(vec3(0.35, 1.0, 0.55))), 0.0);
+  vec3 apagado = vec3(0.70, 0.68, 0.64);
+  vec3 base = mix(apagado, uCol * 0.82, uOn) * luz;
+  // Pulsos cortos cada 2,6 m que avanzan en el sentido del flujo
+  float x = fract((vS - uDir * uT) / 2.6);
+  float pulso = exp(-pow((x - 0.5) * 2.6 / 0.34, 2.0)) * uOn;
+  gl_FragColor = vec4(mix(base, min(uCol * 1.35 + 0.25, vec3(1.0)), pulso), 1.0);
 }`;
 
 export class Nave {
@@ -60,11 +101,10 @@ export class Nave {
   private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 400);
   private sol = new THREE.DirectionalLight(0xfff1dc, 2.2);
   private hemi = new THREE.HemisphereLight(0xf3efe6, 0x8c8272, 1.1);
-  private caminos: Camino[] = [];
-  private puntos!: THREE.Points;
-  private pos!: Float32Array; private col!: Float32Array; private alfa!: Float32Array; private tam!: Float32Array;
-  private fase!: Float32Array;
-  private socBarra!: THREE.Mesh; private socLuz!: THREE.MeshBasicMaterial;
+  private cables: Cable[] = [];
+  private tanque!: THREE.Mesh; private tanqueMat!: THREE.MeshStandardMaterial;
+  private placasMat!: THREE.MeshStandardMaterial; private frioMat!: THREE.MeshStandardMaterial;
+  private barrasVe: {g: THREE.Group; fill: THREE.Mesh; mat: THREE.MeshBasicMaterial}[] = [];
   private ventanas!: THREE.MeshStandardMaterial;
   private aspas: THREE.Object3D[] = [];
   private furgos: THREE.Group[] = [];
@@ -98,7 +138,6 @@ export class Nave {
     this.scene.add(this.sol, this.sol.target, this.hemi);
 
     this.construir();
-    this.particulas();
 
     this.ro = new ResizeObserver(() => this.medir());
     this.ro.observe(caja);
@@ -156,7 +195,8 @@ export class Nave {
     const dientes = 4, prof = D / dientes, alto = 1.7;
     const placasPorFila = 22;
     const geoPlaca = new THREE.BoxGeometry(0.98, 0.06, prof * 0.86);
-    const placas = new THREE.InstancedMesh(geoPlaca, this.mat(C.placa, {roughness: 0.38, metalness: 0.35, flatShading: false}), dientes * placasPorFila);
+    this.placasMat = this.mat(C.placa, {roughness: 0.38, metalness: 0.35, flatShading: false, emissive: new THREE.Color(0x6f9fd8), emissiveIntensity: 0});
+    const placas = new THREE.InstancedMesh(geoPlaca, this.placasMat, dientes * placasPorFila);
     placas.castShadow = true; placas.receiveShadow = true;
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
     const ang = Math.atan2(alto, prof);
@@ -184,7 +224,7 @@ export class Nave {
     this.scene.add(placas);
 
     // Cámara de frío adosada al este con condensadores
-    const frio = this.mat(C.frio);
+    const frio = this.frioMat = this.mat(C.frio);
     this.caja3(7, 5.6, 10, frio, W / 2 + 3.5, 2.8, -3);
     for (let i = 0; i < 5; i++) this.caja3(0.05, 5.4, 10.05, this.mat(C.frio2), W / 2 + 0.9 + i * 1.3, 2.8, -3, false);
     this.caja3(2, 3, 0.15, this.mat(0xc8d3d6), W / 2 + 3.5, 1.5, 2.04, false);
@@ -205,12 +245,14 @@ export class Nave {
     this.caja3(2.6, 2.5, 1.6, graf, 16.5, 1.25, 7);
     this.caja3(1.3, 2.1, 1.2, graf, 19, 1.05, 7);
     this.caja3(5.4, 0.2, 2.6, this.mat(0xb8b0a0), 17.4, 0.1, 7, false);
-    this.caja3(0.5, 2.0, 0.05, new THREE.MeshBasicMaterial({color: 0x101413}), 16.5, 1.3, 7.82, false);
-    this.socLuz = new THREE.MeshBasicMaterial({color: C.teal});
-    this.socBarra = new THREE.Mesh(new THREE.BoxGeometry(0.38, 1.9, 0.04), this.socLuz);
-    this.socBarra.geometry.translate(0, 0.95, 0);
-    this.socBarra.position.set(16.5, 0.35, 7.86);
-    this.scene.add(this.socBarra);
+    // Ventana del depósito: el nivel sube y baja con el SoC
+    this.caja3(2.1, 1.95, 0.06, new THREE.MeshStandardMaterial({color: 0x121716, roughness: 0.3}), 16.5, 1.3, 7.82, false);
+    this.tanqueMat = new THREE.MeshStandardMaterial({color: C.teal, emissive: new THREE.Color(C.teal), emissiveIntensity: 0.35, roughness: 0.4});
+    this.tanque = new THREE.Mesh(new THREE.BoxGeometry(1.95, 1.8, 0.08), this.tanqueMat);
+    this.tanque.geometry.translate(0, 0.9, 0);
+    this.tanque.position.set(16.5, 0.4, 7.86);
+    this.scene.add(this.tanque);
+    for (const f of [0.1, 0.9]) this.caja3(2.1, 0.03, 0.1, new THREE.MeshBasicMaterial({color: 0x8a948f}), 16.5, 0.4 + 1.8 * f, 7.9, false);
 
     // Cuadro general (nodo de reparto) en la fachada sur
     this.caja3(1.6, 2.0, 0.5, this.mat(0x9aa3a8), 8.4, 1.0, D / 2 + 0.25);
@@ -239,6 +281,17 @@ export class Nave {
       const l = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.05), luz);
       l.position.set(x + 1.6, 1.25, 11.83); this.scene.add(l);
       this.furgos.push(this.furgoneta(x, 15.6));
+      // Barra de carga sobre el techo de la furgoneta
+      const g = new THREE.Group();
+      const marco = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.34, 0.5), new THREE.MeshBasicMaterial({color: 0x2a302e}));
+      const mat = new THREE.MeshBasicMaterial({color: 0x56d39a});
+      const fill = new THREE.Mesh(new THREE.BoxGeometry(1.84, 0.22, 0.54), mat);
+      fill.geometry.translate(0.92, 0, 0);
+      fill.position.x = -0.92;
+      g.add(marco, fill);
+      g.position.set(x, 3.25, 15.6);
+      this.scene.add(g);
+      this.barrasVe.push({g, fill, mat});
     }
 
     // Árboles low-poly
@@ -260,20 +313,25 @@ export class Nave {
       {id: 'nave', v: new THREE.Vector3(-6, 4.2, D / 2)},
     ];
 
-    // Caminos de la energía (todos pasan por el cuadro general)
-    const CU: [number, number, number] = [8.4, 1.3, D / 2 + 0.7];
-    const lista = [
-      camino('fv', [[-2, H + alto, 0], [4, H + 0.6, D / 2 + 0.3], [7.4, 4, D / 2 + 0.6], CU], 64, 80),
-      camino('red', [[-18, 1.4, 8.4], [-12, 0.5, 9.4], [0, 0.5, 9.4], [6, 0.8, 9.2], CU], 64, 80),
-      camino('bat', [[15.2, 1.4, 7.9], [12, 0.9, 9.2], [9.6, 1.1, 9], CU], 52, 108),
-      camino('nave', [CU, [6, 1.6, D / 2 + 0.6], [3.8, 1.4, D / 2 + 0.3]], 40, 40),
-      camino('frio', [CU, [10.4, 1.8, 9.2], [13.2, 2, 5], [15.5, 2.4, 2.2]], 40, 40),
-      camino('ve0', [CU, [6, 0.4, 10], [-5, 0.4, 11], [-8.1, 0.9, 11.6]], 22, 11),
-      camino('ve1', [CU, [5, 0.4, 10.2], [-1, 0.4, 11], [-3.1, 0.9, 11.6]], 22, 11),
-      camino('ve2', [CU, [4, 0.4, 10.4], [1.9, 0.9, 11.6]], 22, 11),
+    // Canalizaciones: siguen cubierta, fachada y suelo hasta el cuadro general (x 7,6 a 9,2)
+    const zf = D / 2 + 0.16, ys = 0.14;
+    const lista: [string, P3[], number][] = [
+      ['fv', [[-8, H + 0.95, 6.3], [-8, H + 0.35, zf], [7.75, H + 0.35, zf], [7.75, 2.0, zf]], 80],
+      ['red', [[-16.3, 1.0, 8.2], [-16.3, ys, 9.5], [7.75, ys, 9.5], [7.75, ys, 8.62], [7.75, 0.3, 8.6]], 80],
+      ['bat', [[15.6, 0.9, 7.86], [15.6, ys, 10.3], [9.0, ys, 10.3], [9.0, ys, 8.62], [9.0, 0.3, 8.6]], 108],
+      ['nave', [[8.0, 2.0, zf], [8.0, 2.75, zf], [5.4, 2.75, zf], [5.4, 2.75, D / 2 - 0.05]], 30],
+      ['frio', [[8.8, 2.0, zf], [8.8, 3.1, zf], [12.15, 3.1, zf], [12.15, 3.1, 2.2], [13.0, 3.1, 2.2]], 40],
+      ['ve0', [[8.05, 0.3, 8.6], [8.05, ys, 8.62], [8.05, ys, 10.75], [-8.1, ys, 10.75], [-8.1, ys, 11.45], [-8.1, 0.5, 11.42]], 11],
+      ['ve1', [[8.3, 0.3, 8.6], [8.3, ys, 8.62], [8.3, ys, 11.05], [-3.1, ys, 11.05], [-3.1, ys, 11.45], [-3.1, 0.5, 11.42]], 11],
+      ['ve2', [[8.55, 0.3, 8.6], [8.55, ys, 8.62], [8.55, ys, 11.35], [1.9, ys, 11.35], [1.9, ys, 11.45], [1.9, 0.5, 11.42]], 11],
     ];
-    let base = 0;
-    this.caminos = lista.map((c) => { const r = {...c, base}; base += c.pool; return r; });
+    for (const [id, pts, escala] of lista) {
+      const u = {uCol: {value: new THREE.Color()}, uOn: {value: 0}, uR: {value: 0.07}, uT: {value: 0}, uDir: {value: 1}};
+      const mesh = new THREE.Mesh(geoCable(pts), new THREE.ShaderMaterial({vertexShader: VERT, fragmentShader: FRAG, uniforms: u}));
+      mesh.renderOrder = 2;
+      this.scene.add(mesh);
+      this.cables.push({id, mesh, u, escala});
+    }
   }
 
   private furgoneta(x: number, z: number) {
@@ -296,38 +354,23 @@ export class Nave {
     return g;
   }
 
-  private particulas() {
-    const n = this.caminos.reduce((a, c) => a + c.pool, 0);
-    this.pos = new Float32Array(n * 3); this.col = new Float32Array(n * 3);
-    this.alfa = new Float32Array(n); this.tam = new Float32Array(n); this.fase = new Float32Array(n);
-    for (const c of this.caminos) for (let i = 0; i < c.pool; i++) {
-      const j = c.base + i;
-      this.fase[j] = (i / c.pool + Math.random() * 0.5 / c.pool) % 1;
-      this.tam[j] = (c.id === 'red' || c.id === 'fv' || c.id === 'bat' ? 9 : 7.5) * (0.9 + Math.random() * 0.2);
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('aCol', new THREE.BufferAttribute(this.col, 3).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('aAlfa', new THREE.BufferAttribute(this.alfa, 1).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('aTam', new THREE.BufferAttribute(this.tam, 1));
-    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 80); // fijo: las posiciones cambian cada fotograma
-    const m = new THREE.ShaderMaterial({
-      vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, depthTest: false,
-      uniforms: {uPx: {value: this.renderer.getPixelRatio()}},
-    });
-    this.puntos = new THREE.Points(g, m);
-    this.puntos.frustumCulled = false;
-    this.puntos.renderOrder = 10;
-    this.scene.add(this.puntos);
-  }
-
   // --- estado y animación ------------------------------------------------------------------
   set(e: EstadoNave) {
     this.estado = e;
     this.luz(e);
-    this.socBarra.scale.y = Math.max(0.02, Math.min(1, e.soc));
-    this.socLuz.color.set(e.flujos.carga > 0.5 ? C.teal : e.flujos.descarga > 0.5 ? 0x5fc1b4 : 0x2a6f66);
-    e.furgonetas.forEach((v, i) => { this.furgos[i].visible = v; });
+    this.tanque.scale.y = Math.max(0.03, Math.min(1, e.soc));
+    const activa = e.flujos.carga > 0.5 || e.flujos.descarga > 0.5;
+    this.tanqueMat.emissiveIntensity = activa ? 0.65 : 0.3;
+    this.placasMat.emissiveIntensity = 0.42 * Math.min(1, Math.max(0, e.fvRel));
+    // 0,5 °C (consigna baja) frío azulado; 3,5 °C (tope) tono cálido
+    this.frioMat.color.copy(FRIO_OK).lerp(FRIO_TIBIO, Math.min(1, Math.max(0, (e.tFrio - 1.0) / 2.5)));
+    e.furgonetas.forEach((v, i) => {
+      this.furgos[i].visible = v;
+      const b = this.barrasVe[i];
+      b.g.visible = v;
+      b.fill.scale.x = Math.max(0.04, Math.min(1, e.cargaVe[i]));
+      b.mat.color.set(e.flujos.ve[i] > 0.2 ? 0x56d39a : 0x9fb8ad);
+    });
     e.flujos.ve.forEach((kw, i) => this.luzCargador[i].color.set(kw > 0.2 ? 0x56d39a : e.furgonetas[i] ? 0xd9b64a : 0x48524f));
     if (this.op.reducido || !this.raf) this.pintar(0);
   }
@@ -371,40 +414,33 @@ export class Nave {
     const f = e.flujos;
     if (!this.op.reducido) this.tiempo += dt;
     const mezcla = this.colorCargas(f, new THREE.Color());
-    for (const c of this.caminos) {
-      let kw = 0, inverso = false, color = mezcla;
+    for (const c of this.cables) {
+      let kw = 0, dir = 1, color = mezcla;
       switch (c.id) {
         case 'fv': kw = f.fv; color = AMBAR; break;
-        case 'red': kw = Math.max(f.imp, f.exp); inverso = f.exp > f.imp; color = inverso ? AMBAR : CORAL; break;
-        case 'bat': kw = Math.max(f.carga, f.descarga); inverso = f.carga > f.descarga; color = inverso ? mezcla : TEAL; break;
+        case 'red': kw = Math.max(f.imp, f.exp); dir = f.exp > f.imp ? -1 : 1; color = f.exp > f.imp ? AMBAR : CORAL; break;
+        case 'bat': kw = Math.max(f.carga, f.descarga); dir = f.carga > f.descarga ? -1 : 1; color = f.carga > f.descarga ? this.colorCarga(f) : TEAL; break;
         case 'nave': kw = f.nave; break;
         case 'frio': kw = f.frio; break;
         default: kw = f.ve[Number(c.id[2])];
       }
-      const frac = kw > 0.05 ? Math.min(1, Math.sqrt(kw / c.escala)) : 0;
-      const activos = Math.round(c.pool * frac);
-      const vel = 4 / c.largo; // unidades/s constantes
-      const n = c.pts.length / 3 - 1;
-      for (let i = 0; i < c.pool; i++) {
-        const j = c.base + i;
-        if (i >= activos) { this.alfa[j] = 0; continue; }
-        // Reparto uniforme de los activos a lo largo del camino
-        let t = ((i / activos) + this.fase[j] * 0.15 + this.tiempo * vel) % 1;
-        if (inverso) t = 1 - t;
-        const u = t * n, k = Math.min(n - 1, Math.floor(u)), r = u - k;
-        const a = k * 3, b = a + 3;
-        this.pos[j * 3] = c.pts[a] + (c.pts[b] - c.pts[a]) * r;
-        this.pos[j * 3 + 1] = c.pts[a + 1] + (c.pts[b + 1] - c.pts[a + 1]) * r;
-        this.pos[j * 3 + 2] = c.pts[a + 2] + (c.pts[b + 2] - c.pts[a + 2]) * r;
-        this.col[j * 3] = color.r; this.col[j * 3 + 1] = color.g; this.col[j * 3 + 2] = color.b;
-        this.alfa[j] = Math.min(1, Math.min(t, 1 - t) * 14) * 0.95;
-      }
+      const on = kw > 0.2 ? 1 : 0;
+      c.u.uOn.value = on;
+      c.u.uCol.value.copy(color);
+      c.u.uR.value = on ? 0.1 + 0.26 * Math.sqrt(Math.min(1, kw / c.escala)) : 0.07;
+      c.u.uDir.value = dir;
+      c.u.uT.value = this.tiempo * 3.2;
     }
-    const g = this.puntos.geometry;
-    g.attributes.position.needsUpdate = true; g.attributes.aCol.needsUpdate = true; g.attributes.aAlfa.needsUpdate = true;
     const giro = (f.frio / 40) * 9;
     if (!this.op.reducido) this.aspas.forEach((a, i) => { a.rotation.y += dt * giro * (1 + i * 0.07); });
     this.renderer.render(this.scene, this.cam);
+  }
+
+  /** Color de lo que entra en la batería: FV y red en proporción. */
+  private colorCarga(f: Flujos) {
+    const fv = Math.max(0, Math.min(f.carga, f.fv - f.nave - f.frio)), red = Math.max(0, f.carga - fv);
+    const s = fv + red;
+    return s < 0.01 ? AMBAR : new THREE.Color().copy(CORAL).lerp(AMBAR, fv / s);
   }
 
   private bucle() {
@@ -438,7 +474,6 @@ export class Nave {
     this.cam.lookAt(T);
     this.cam.updateProjectionMatrix();
     this.cam.updateMatrixWorld();
-    (this.puntos.material as THREE.ShaderMaterial).uniforms.uPx.value = this.renderer.getPixelRatio() * (asp < 0.9 ? 0.8 : 1);
     const v = new THREE.Vector3();
     this.op.onAnclas(this.anclas3d.map((a) => {
       v.copy(a.v).project(this.cam);
