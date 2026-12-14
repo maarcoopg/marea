@@ -18,7 +18,7 @@ Generado por `marea` a partir de `registry/experiments.jsonl`. No editar a mano.
 
 ## Resultados en Desarrollo (exploratorio; cliente HIPOTÉTICO y SIMULADO)
 
-- Experimentos con resultado: **4** (de N = 7)
+- Experimentos con resultado: **7** (de N = 7)
 - Campeón vigente: **EXP-0002**
 - Ahorro = coste(C*) - coste(D), C* = la mejor de C y C2 en cada periodo; EUR sin impuestos ni término de potencia. Fracción = ahorro(D) / ahorro(E) (E = oráculo del horizonte, no es un techo global).
 
@@ -28,8 +28,11 @@ Generado por `marea` a partir de `registry/experiments.jsonl`. No editar a mano.
 | EXP-0002 | E1 | 7.52 | 8.68 | 5422 | 79.9% | 19.5 | 0.120 | -0.005 | 0.183 | sí |
 | EXP-0003 | E2 | 7.61 | 8.72 | 5466 | 80.6% | 19.5 | 0.120 | -0.005 | 0.157 | no: efecto 0.066 EUR/día <= mínimo 0.500 |
 | EXP-0004 | E3 | 7.87 | 8.88 | 5604 | 82.6% | 17.6 | 0.120 | -0.005 | 0.157 | no: efecto 0.274 EUR/día <= mínimo 0.500 |
+| EXP-0005 | E4 | 7.83 | 8.84 | 5575 | 82.2% | 17.6 | 0.127 | +0.008 | 0.157 | no: efecto 0.231 EUR/día <= mínimo 0.500 |
+| EXP-0006 | E5 | 7.85 | 8.86 | 5592 | 82.4% | 17.6 | 0.127 | +0.008 | 0.132 | no: efecto 0.256 EUR/día <= mínimo 0.500 |
+| EXP-0007 | E6 | 7.83 | 8.79 | 5560 | 82.0% | 17.6 | 0.127 | +0.008 | 0.157 | no: efecto 0.209 EUR/día <= mínimo 0.500 |
 
-SPA de Hansen (descriptivo, no es puerta) en la última promoción: p < 1/2000 (0/2000 excedencias), con 3 candidatos frente al campeón.
+SPA de Hansen (descriptivo, no es puerta) en la última promoción: p < 1/2000 (0/2000 excedencias), con 6 candidatos frente al campeón.
 
 ## Verificaciones (re-ejecución con el código actual; no cuentan en N)
 
