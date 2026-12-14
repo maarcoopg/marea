@@ -58,8 +58,12 @@ def range_problems(
 ) -> list[str]:
     """Problemas del rango de un artefacto. ``entrenamiento_vivo``: un modelo ajustado EN
     MEMORIA por el proceso en vivo puede usar la caja si el permiso ``vivo_entrenamiento``
-    está activo (nunca un manifiesto escrito: ``write_manifest`` sigue siendo estricto)."""
-    from marea.data.loader import live_training_granted
+    está activo (nunca un manifiesto escrito: ``write_manifest`` sigue siendo estricto).
+
+    Igual dentro de una apertura registrada de la caja (evaluador ``caja_v1``): el walk-forward
+    entrena en memoria con días de la caja anteriores a tau, nunca más allá del fin de la caja.
+    """
+    from marea.data.loader import live_training_granted, vault_access_granted
 
     try:
         start, end = to_utc(inicio), to_utc(fin)
@@ -67,9 +71,13 @@ def range_problems(
         return [f"rango no válido: {exc}"]
     if end <= start:
         return [f"rango vacío o invertido: [{start}, {end})"]
-    if zones.overlaps_vault(start, end) and not (entrenamiento_vivo and live_training_granted()):
-        return [f"el rango [{start}, {end}) toca la caja fuerte"]
-    return []
+    if not zones.overlaps_vault(start, end) or (entrenamiento_vivo and live_training_granted()):
+        return []
+    if entrenamiento_vivo and vault_access_granted():
+        if end > zones.vault.end_utc:
+            return [f"el rango [{start}, {end}) pasa del fin de la caja"]
+        return []
+    return [f"el rango [{start}, {end}) toca la caja fuerte"]
 
 
 def write_manifest(

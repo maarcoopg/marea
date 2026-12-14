@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import time
 from dataclasses import dataclass
@@ -392,6 +393,56 @@ def vault_open(
     except ProtocolError as exc:
         raise _fail(exc) from exc
     typer.echo(f"Apertura ejecutada. Informe: {result['datos']['informe']}")
+
+
+@vault_app.command("precomprobar")
+def vault_precomprobar(
+    ctx: typer.Context,
+    candidato: Annotated[str, typer.Option(help="Etiqueta git del candidato congelado.")],
+) -> None:
+    """¿Puede abrirse ya la caja con caja_v1? Cobertura (solo metadatos) y código. No consume."""
+    from marea.protocol import caja
+
+    try:
+        info = caja.precomprobar(ctx.obj.raiz, candidato, zones_path=ctx.obj.zonas)
+    except ProtocolError as exc:
+        raise _fail(exc) from exc
+    typer.echo(json.dumps(info, indent=2, ensure_ascii=False))
+
+
+@vault_app.command("ensayo")
+def vault_ensayo(
+    ctx: typer.Context,
+    candidato: Annotated[str, typer.Option(help="Etiqueta git del candidato congelado.")],
+    exp: Annotated[str, typer.Option(help="Experimento registrado con el que comparar.")],
+    desde: Annotated[str, typer.Option(help="Inicio del tramo (Desarrollo).")] = "2024-03-07",
+    hasta: Annotated[str, typer.Option(help="Fin del tramo (Desarrollo).")] = "2024-04-15",
+    comparar_desde: Annotated[str, typer.Option(help="Primer día comparado.")] = "2024-03-07",
+) -> None:
+    """Ensaya caja_v1 sobre Desarrollo (mismo código) y compara con un experimento registrado.
+
+    Solo imprime diferencias, nunca cifras de EUR. No toca la caja ni el registro.
+    """
+    from datetime import date
+
+    from marea.protocol import caja
+
+    try:
+        out = caja.reproducir_desarrollo(
+            ctx.obj.raiz,
+            candidato,
+            registry=ctx.obj.registry,
+            exp_id=exp,
+            desde=date.fromisoformat(desde),
+            hasta=date.fromisoformat(hasta),
+            comparar_desde=date.fromisoformat(comparar_desde),
+            informes=ctx.obj.informes,
+        )
+    except ProtocolError as exc:
+        raise _fail(exc) from exc
+    typer.echo(json.dumps(out, indent=2, ensure_ascii=False))
+    if not out["coincide"]:
+        raise typer.Exit(code=1)
 
 
 # --- provenance ------------------------------------------------------------------

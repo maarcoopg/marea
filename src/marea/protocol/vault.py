@@ -3,12 +3,14 @@
 Flujo de ``marea vault open`` (dos pasos):
 
 1. **Solicitud.** Exige zonas bloqueadas, cadenas válidas, presupuesto disponible,
-   etiqueta git del candidato y árbol limpio. Escribe ``apertura_solicitada`` en
+   etiqueta git del candidato, árbol limpio y la precomprobación del evaluador (p. ej.
+   ``caja_v1``: datos completos de la caja, solo metadatos). Escribe ``apertura_solicitada`` en
    ``vault_log.jsonl`` con el hash de contenido del candidato. **Consume el
    presupuesto**: un fallo o un reintento posterior ya no tiene apertura.
 2. **Ejecución.** Exige que la solicitud esté commiteada (y subida a un remoto, salvo
    ``sin_ancla`` en pruebas), que la etiqueta no haya cambiado y la frase de paso de
-   Marco. Ejecuta el evaluador dentro del contexto aislado (único sitio donde el
+   Marco. Repite la precomprobación ANTES de ``apertura_iniciada`` (si falla, la solicitud
+   sigue pendiente). Ejecuta el evaluador dentro del contexto aislado (único sitio donde el
    cargador permite la caja) y registra solo el informe agregado.
 
 La frase de paso no se guarda: solo su hash scrypt con sal en ``vault_key.json``.
@@ -29,7 +31,7 @@ import pandas as pd
 
 from marea.data.loader import DataLoader, MemoryBackend, _isolated_vault_access
 from marea.errors import ProtocolError, VaultBudgetExhausted
-from marea.protocol import gitutil
+from marea.protocol import caja, gitutil
 from marea.protocol.registry import VAULT_BUDGET, Registry, canonical
 from marea.protocol.zones import ZONES_PATH, Zones, load_zones, verify_lock
 from marea.timeutils import iso_utc, now_utc
@@ -100,7 +102,7 @@ Evaluator = Callable[[EvalContext], Mapping]
 def evaluador_prueba(ctx: EvalContext) -> dict:
     """Evaluador de prueba: lee datos sintéticos de la caja y devuelve un agregado.
 
-    El evaluador real (reproducción causal día a día) llegará en fases posteriores.
+    El evaluador real es ``caja_v1`` (``marea.protocol.caja``).
     """
     vault = ctx.zones.vault
     idx = pd.date_range(vault.start_utc, vault.end_utc, freq="15min", inclusive="left")
@@ -117,8 +119,19 @@ def evaluador_prueba(ctx: EvalContext) -> dict:
     return {"filas": len(df), "media": round(float(df["valor"].mean()), 6)}
 
 
-EVALUADORES: dict[str, Evaluator] = {"prueba": evaluador_prueba}
+EVALUADORES: dict[str, Evaluator] = {
+    "prueba": evaluador_prueba,
+    caja.NOMBRE: caja.evaluador_caja_v1,
+}
 EVALUADORES_SOLO_PRUEBAS = frozenset({"prueba"})
+
+#: Comprobaciones previas por evaluador (sin leer valores de la caja). Corren en el paso 1
+#: ANTES de registrar la solicitud y en el paso 2 ANTES de ``apertura_iniciada``: si fallan,
+#: no se consume la apertura (o la solicitud queda pendiente y se puede reintentar).
+Precomprobacion = Callable[["VaultContext", str], Mapping]
+PRECOMPROBACIONES: dict[str, Precomprobacion] = {
+    caja.NOMBRE: lambda vctx, etiqueta: caja.precomprobar_apertura(vctx, etiqueta),
+}
 
 
 # --- Apertura --------------------------------------------------------------------
@@ -183,6 +196,8 @@ def request_opening(
         )
     if not gitutil.is_clean(ctx.repo):
         raise ProtocolError("El árbol git tiene cambios sin confirmar")
+    pre = PRECOMPROBACIONES.get(evaluador)
+    precomprobacion = dict(pre(ctx, candidato)) if pre is not None else None
     datos = {
         "numero": reg.vault_openings() + 1,
         "presupuesto": VAULT_BUDGET,
@@ -195,6 +210,8 @@ def request_opening(
         "n_global": reg.n_global(),
         "ancla_externa": not sin_ancla,
     }
+    if precomprobacion is not None:
+        datos["precomprobacion"] = precomprobacion
     entry = reg.vault_log.append("apertura_solicitada", datos, now=now)
     reg.write_leaderboard()
     return entry
@@ -235,6 +252,11 @@ def execute_opening(
     if commit != datos["commit"] or arbol != datos["arbol"]:
         reg.vault_log.append("candidato_alterado", {"solicitud": request["hash"]}, now=now)
         raise ProtocolError(f"La etiqueta {candidato!r} ha cambiado desde la solicitud")
+
+    # Antes de iniciar: datos completos y candidato ejecutable (la solicitud sigue pendiente).
+    pre = PRECOMPROBACIONES.get(datos["evaluador"])
+    if pre is not None:
+        pre(ctx, candidato)
 
     if not check_key(reg.root, frase):
         reg.vault_log.append("frase_incorrecta", {"solicitud": request["hash"]}, now=now)
