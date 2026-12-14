@@ -15,10 +15,15 @@ Generado por `marea` a partir de `registry/experiments.jsonl`. No editar a mano.
 
 ## Resultados en Desarrollo (exploratorio; cliente HIPOTÉTICO y SIMULADO)
 
-- Experimentos con resultado: **1** (de N = 4)
-- Campeón vigente: **EXP-0001**
+- Experimentos con resultado: **4** (de N = 4)
+- Campeón vigente: **EXP-0002**
 - Ahorro = coste(C*) - coste(D), C* = la mejor de C y C2 en cada periodo; EUR sin impuestos ni término de potencia. Fracción = ahorro(D) / ahorro(E) (E = oráculo del horizonte, no es un techo global).
 
 | ID | Nombre | Ahorro Dev-A EUR/día | Ahorro Dev-B EUR/día | Ahorro total EUR | Fracción vs E | MAE precio D+1 EUR/MWh | nMAE FV | Sesgo FV | nMAE consumo | Promoción |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
 | EXP-0001 | E0 | 5.92 | 6.83 | 4271 | 63.0% | 19.5 | 0.254 | +0.007 | 0.183 | sí (inicial) |
+| EXP-0002 | E1 | 7.52 | 8.68 | 5422 | 79.9% | 19.5 | 0.120 | -0.005 | 0.183 | sí |
+| EXP-0003 | E2 | 7.61 | 8.72 | 5466 | 80.6% | 19.5 | 0.120 | -0.005 | 0.157 | no: efecto 0.066 EUR/día <= mínimo 0.500 |
+| EXP-0004 | E3 | 7.87 | 8.88 | 5604 | 82.6% | 17.6 | 0.120 | -0.005 | 0.157 | no: efecto 0.274 EUR/día <= mínimo 0.500 |
+
+SPA de Hansen (descriptivo, no es puerta) en la última promoción: p = 0.000 con 3 candidatos frente al campeón.

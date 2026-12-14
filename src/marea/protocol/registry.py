@@ -231,7 +231,7 @@ class Registry:
             "Promoción |",
             "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|",
         ]
-        for i, r in res.items():
+        for i, r in sorted(res.items()):
             n2, n1 = r["nivel2"], r["nivel1"]
             pr = promo.get(i)
             if pr is None:
