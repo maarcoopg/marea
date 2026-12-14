@@ -1,0 +1,204 @@
+"""Registro encadenado por hash (JSONL) y tabla de resultados.
+
+Cada línea es un JSON canónico con ``n`` (posición), ``prev`` (hash de la anterior),
+``tipo``, ``ts_utc``, ``datos`` y ``hash`` (SHA-256 del resto). Editar, borrar o
+reordenar una línea rompe la verificación.
+
+Cadenas: ``experiments.jsonl`` (experimentos y eventos del protocolo),
+``vault_log.jsonl`` (caja fuerte) y ``seals.jsonl`` (sellos del vivo).
+El contador N global se deriva de la cadena de experimentos: no se puede reiniciar
+sin romperla.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+import pandas as pd
+
+from marea.errors import ChainBroken, ProtocolError
+from marea.protocol import gitutil
+from marea.protocol.zones import ZONES_PATH, file_hash, verify_lock
+from marea.timeutils import iso_utc, now_utc
+
+GENESIS = "0" * 64
+CHAIN_NAMES = ("experiments", "vault_log", "seals")
+LEADERBOARD = "LEADERBOARD.md"
+VAULT_BUDGET = 1
+
+
+def canonical(obj: object) -> str:
+    return json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def entry_hash(entry: dict) -> str:
+    body = {k: v for k, v in entry.items() if k != "hash"}
+    return hashlib.sha256(canonical(body).encode("utf-8")).hexdigest()
+
+
+class Chain:
+    def __init__(self, path: Path) -> None:
+        self.path = Path(path)
+
+    def entries(self) -> list[dict]:
+        if not self.path.exists():
+            return []
+        lines = self.path.read_text(encoding="utf-8").splitlines()
+        out = []
+        for i, line in enumerate(lines, start=1):
+            if not line.strip():
+                continue
+            try:
+                out.append(json.loads(line))
+            except json.JSONDecodeError as exc:
+                raise ChainBroken(f"{self.path.name}:{i}: JSON inválido") from exc
+        return out
+
+    def verify(self) -> list[str]:
+        """Lista de problemas (vacía si la cadena es válida)."""
+        try:
+            entries = self.entries()
+        except ChainBroken as exc:
+            return [str(exc)]
+        problems = []
+        prev = GENESIS
+        for i, entry in enumerate(entries, start=1):
+            where = f"{self.path.name}:{i}"
+            if entry.get("n") != i:
+                problems.append(f"{where}: posición {entry.get('n')} (esperada {i})")
+            if entry.get("prev") != prev:
+                problems.append(f"{where}: no enlaza con la entrada anterior")
+            if entry.get("hash") != entry_hash(entry):
+                problems.append(f"{where}: el contenido no coincide con su hash")
+            prev = entry.get("hash", "")
+        return problems
+
+    def append(self, tipo: str, datos: dict, *, now: pd.Timestamp | None = None) -> dict:
+        problems = self.verify()
+        if problems:
+            raise ChainBroken("; ".join(problems))
+        entries = self.entries()
+        entry = {
+            "n": len(entries) + 1,
+            "prev": entries[-1]["hash"] if entries else GENESIS,
+            "tipo": tipo,
+            "ts_utc": iso_utc(now if now is not None else now_utc()),
+            "datos": datos,
+        }
+        entry["hash"] = entry_hash(entry)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.path.open("a", encoding="utf-8", newline="\n") as fh:
+            fh.write(canonical(entry) + "\n")
+        return entry
+
+
+class Registry:
+    def __init__(self, root: Path, repo: Path | None = None) -> None:
+        self.root = Path(root)
+        self.repo = Path(repo) if repo is not None else self.root.parent
+        self.chains = {name: Chain(self.root / f"{name}.jsonl") for name in CHAIN_NAMES}
+
+    @property
+    def experiments(self) -> Chain:
+        return self.chains["experiments"]
+
+    @property
+    def vault_log(self) -> Chain:
+        return self.chains["vault_log"]
+
+    @property
+    def seals(self) -> Chain:
+        return self.chains["seals"]
+
+    def init(self) -> None:
+        self.root.mkdir(parents=True, exist_ok=True)
+        for chain in self.chains.values():
+            chain.path.touch(exist_ok=True)
+
+    def verify_all(self) -> dict[str, list[str]]:
+        return {name: chain.verify() for name, chain in self.chains.items()}
+
+    def require_valid(self) -> None:
+        problems = [p for ps in self.verify_all().values() for p in ps]
+        if problems:
+            raise ChainBroken("; ".join(problems))
+
+    # --- Contadores -------------------------------------------------------------
+    def n_global(self) -> int:
+        """Candidatos registrados en total (incluye borradores). No se reinicia."""
+        return sum(e["tipo"] == "experimento" for e in self.experiments.entries())
+
+    def vault_openings(self) -> int:
+        """Aperturas consumidas: cada solicitud cuenta, termine bien o mal."""
+        return sum(e["tipo"] == "apertura_solicitada" for e in self.vault_log.entries())
+
+    # --- Experimentos -------------------------------------------------------------
+    def new_experiment(
+        self,
+        hipotesis: str,
+        *,
+        zones_path: Path | None = None,
+        now: pd.Timestamp | None = None,
+    ) -> dict:
+        """Registra un experimento. Entra en el ranking solo con árbol git limpio."""
+        hipotesis = hipotesis.strip()
+        if not hipotesis:
+            raise ProtocolError("La hipótesis es obligatoria y debe escribirse antes de ejecutar")
+        self.require_valid()
+        zones_path = zones_path or ZONES_PATH
+        commit = gitutil.head_commit(self.repo) if gitutil.is_repo(self.repo) else None
+        # Los cambios pendientes del propio registro no cuentan como código sucio.
+        ignore = self._registry_prefix()
+        limpio = commit is not None and gitutil.is_clean(self.repo, ignore_prefixes=ignore)
+        n = self.n_global() + 1
+        datos = {
+            "id": f"EXP-{n:04d}",
+            "n_global": n,
+            "hipotesis": hipotesis,
+            "commit": commit,
+            "arbol_limpio": limpio,
+            "estado": "ranking" if limpio else "borrador",
+            "zonas_sha256": file_hash(zones_path),
+            "zonas_bloqueadas": verify_lock(zones_path) is not None,
+        }
+        entry = self.experiments.append("experimento", datos, now=now)
+        self.write_leaderboard()
+        return entry
+
+    def _registry_prefix(self) -> tuple[str, ...]:
+        try:
+            rel = self.root.resolve().relative_to(self.repo.resolve()).as_posix()
+        except ValueError:
+            return ()
+        return (rel.rstrip("/") + "/",)
+
+    # --- Tabla de resultados --------------------------------------------------------
+    def write_leaderboard(self) -> Path:
+        exps = [e for e in self.experiments.entries() if e["tipo"] == "experimento"]
+        ranking = [e for e in exps if e["datos"]["estado"] == "ranking"]
+        lines = [
+            "# Tabla de experimentos",
+            "",
+            "Generado por `marea` a partir de `registry/experiments.jsonl`. No editar a mano.",
+            "",
+            f"- Candidatos evaluados (N global, no reiniciable): **{len(exps)}**",
+            f"- En el ranking (árbol limpio): {len(ranking)}; "
+            f"borradores: {len(exps) - len(ranking)}",
+            f"- Caja fuerte: abierta **{self.vault_openings()}/{VAULT_BUDGET}** veces",
+            "",
+            "| ID | Fecha (UTC) | Estado | Commit | Hipótesis |",
+            "|---|---|---|---|---|",
+        ]
+        for e in exps:
+            d = e["datos"]
+            commit = (d.get("commit") or "-")[:10]
+            hip = d["hipotesis"].replace("|", "\\|").replace("\n", " ")
+            lines.append(f"| {d['id']} | {e['ts_utc']} | {d['estado']} | {commit} | {hip} |")
+        if not exps:
+            lines.append("| - | - | - | - | Sin experimentos todavía |")
+        path = self.root / LEADERBOARD
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+        return path

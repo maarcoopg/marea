@@ -1,0 +1,186 @@
+"""Apertura de la caja: requisitos, presupuesto de una apertura y registro."""
+
+import pandas as pd
+import pytest
+from typer.testing import CliRunner
+
+from marea.errors import ProtocolError, VaultBudgetExhausted
+from marea.protocol import vault, zones
+from marea.protocol.cli import app
+from marea.protocol.registry import Registry
+from tests.conftest import commit_all, git
+
+FRASE = "frase-temporal-de-pruebas"
+
+
+@pytest.fixture
+def ctx(repo):
+    zp = repo / "config" / "zones.yaml"
+    zones.lock(zp)
+    reg = Registry(repo / "registry", repo=repo)
+    reg.init()
+    vault.set_key(reg.root, FRASE)
+    commit_all(repo, "zonas bloqueadas")
+    git(repo, "tag", "cand-v1")
+    return vault.VaultContext(repo, reg, zp)
+
+
+def _request(ctx, **kw):
+    args = {
+        "candidato": "cand-v1",
+        "motivo": "examen final",
+        "evaluador": "prueba",
+        "sin_ancla": True,
+    }
+    return vault.request_opening(ctx, **{**args, **kw})
+
+
+def test_flujo_completo(ctx):
+    _request(ctx)
+    commit_all(ctx.repo, "solicitud de apertura")
+    result = vault.execute_opening(ctx, frase=FRASE, sin_ancla=True)
+    assert result["tipo"] == "apertura_resultado"
+    caja = zones.load_zones(ctx.zones_path).vault
+    esperado = int((caja.end_utc - caja.start_utc) / pd.Timedelta("15min"))
+    assert result["datos"]["informe"]["filas"] == esperado
+    tipos = [e["tipo"] for e in ctx.registry.vault_log.entries()]
+    assert tipos == ["apertura_solicitada", "apertura_iniciada", "apertura_resultado"]
+    assert ctx.registry.verify_all() == {"experiments": [], "vault_log": [], "seals": []}
+    assert "1/1" in (ctx.registry.root / "LEADERBOARD.md").read_text(encoding="utf-8")
+
+
+def test_presupuesto_una_apertura(ctx):
+    _request(ctx)
+    commit_all(ctx.repo, "solicitud")
+    vault.execute_opening(ctx, frase=FRASE, sin_ancla=True)
+    commit_all(ctx.repo, "resultado")
+    with pytest.raises(VaultBudgetExhausted):
+        _request(ctx)
+    with pytest.raises(VaultBudgetExhausted):
+        vault.execute_opening(ctx, frase=FRASE, sin_ancla=True)
+
+
+def test_un_fallo_tambien_cuenta(ctx, monkeypatch):
+    def roto(_):
+        raise RuntimeError("evaluador roto")
+
+    monkeypatch.setitem(vault.EVALUADORES, "prueba", roto)
+    _request(ctx)
+    commit_all(ctx.repo, "solicitud")
+    with pytest.raises(RuntimeError):
+        vault.execute_opening(ctx, frase=FRASE, sin_ancla=True)
+    tipos = [e["tipo"] for e in ctx.registry.vault_log.entries()]
+    assert tipos[-1] == "apertura_fallida"
+    commit_all(ctx.repo, "fallo")
+    with pytest.raises(VaultBudgetExhausted):  # reintento: sin presupuesto
+        vault.execute_opening(ctx, frase=FRASE, sin_ancla=True)
+    with pytest.raises(VaultBudgetExhausted):
+        _request(ctx)
+
+
+def test_la_solicitud_ya_consume_presupuesto(ctx):
+    _request(ctx)
+    commit_all(ctx.repo, "solicitud")
+    with pytest.raises(VaultBudgetExhausted):
+        _request(ctx)
+
+
+def test_frase_incorrecta_se_registra(ctx):
+    _request(ctx)
+    commit_all(ctx.repo, "solicitud")
+    with pytest.raises(ProtocolError, match="Frase"):
+        vault.execute_opening(ctx, frase="otra-frase-cualquiera", sin_ancla=True)
+    assert ctx.registry.vault_log.entries()[-1]["tipo"] == "frase_incorrecta"
+
+
+def test_exige_etiqueta_existente(ctx):
+    with pytest.raises(ProtocolError, match="etiqueta"):
+        _request(ctx, candidato="no-existe")
+    assert ctx.registry.vault_openings() == 0
+
+
+def test_exige_arbol_limpio(ctx):
+    (ctx.repo / "codigo.py").write_text("X = 3\n", encoding="utf-8")
+    with pytest.raises(ProtocolError, match="cambios"):
+        _request(ctx)
+
+
+def test_exige_solicitud_commiteada(ctx):
+    _request(ctx)
+    with pytest.raises(ProtocolError, match="commitea"):
+        vault.execute_opening(ctx, frase=FRASE, sin_ancla=True)
+    # Una solicitud nunca confirmada no ha dejado ver nada: deshacerla no abre la caja.
+    git(ctx.repo, "stash", "-q")
+    git(ctx.repo, "stash", "drop", "-q")
+    assert ctx.registry.vault_openings() == 0
+
+
+def test_exige_ancla_externa_por_defecto(ctx, monkeypatch):
+    monkeypatch.setitem(vault.EVALUADORES, "real", vault.evaluador_prueba)
+    _request(ctx, evaluador="real", sin_ancla=False)
+    commit_all(ctx.repo, "solicitud")
+    with pytest.raises(ProtocolError, match="ancla"):
+        vault.execute_opening(ctx, frase=FRASE)
+    with pytest.raises(ProtocolError, match="ancla"):
+        vault.execute_opening(ctx, frase=FRASE, sin_ancla=True)
+
+
+def test_evaluador_de_prueba_solo_sin_ancla(ctx):
+    with pytest.raises(ProtocolError, match="solo para pruebas"):
+        _request(ctx, sin_ancla=False)
+
+
+def test_etiqueta_movida_se_detecta(ctx):
+    _request(ctx)
+    commit_all(ctx.repo, "solicitud")
+    (ctx.repo / "codigo.py").write_text("X = 4\n", encoding="utf-8")
+    commit_all(ctx.repo, "retoque")
+    git(ctx.repo, "tag", "-f", "cand-v1")
+    with pytest.raises(ProtocolError, match="cambiado"):
+        vault.execute_opening(ctx, frase=FRASE, sin_ancla=True)
+
+
+def test_exige_zonas_bloqueadas(repo):
+    reg = Registry(repo / "registry", repo=repo)
+    git(repo, "tag", "cand-v1")
+    ctx = vault.VaultContext(repo, reg, repo / "config" / "zones.yaml")
+    with pytest.raises(ProtocolError, match="bloqueadas"):
+        _request(ctx)
+
+
+def test_set_key_no_guarda_la_frase_ni_sobrescribe(ctx):
+    texto = (ctx.registry.root / vault.KEY_FILE).read_text(encoding="utf-8")
+    assert FRASE not in texto and "sal" in texto
+    assert vault.check_key(ctx.registry.root, FRASE)
+    assert not vault.check_key(ctx.registry.root, FRASE + "x")
+    with pytest.raises(ProtocolError):
+        vault.set_key(ctx.registry.root, "otra-frase-larga-de-sobra")
+
+
+def test_set_key_frase_corta(tmp_path):
+    with pytest.raises(ProtocolError):
+        vault.set_key(tmp_path, "corta")
+
+
+def test_cli_vault_open_dos_pasos(ctx):
+    runner = CliRunner()
+    base = ["--raiz", str(ctx.repo), "--zonas", str(ctx.zones_path), "vault", "open"]
+    args = [
+        *base,
+        "--candidato",
+        "cand-v1",
+        "--motivo",
+        "examen",
+        "--evaluador",
+        "prueba",
+        "--sin-ancla",
+    ]
+    res = runner.invoke(app, args)
+    assert res.exit_code == 0, res.output
+    assert "solicitada" in res.output
+    commit_all(ctx.repo, "solicitud")
+    res = runner.invoke(app, args, input=FRASE + "\n")
+    assert res.exit_code == 0, res.output
+    assert "Apertura ejecutada" in res.output
+    res = runner.invoke(app, args, input=FRASE + "\n")
+    assert res.exit_code == 1
