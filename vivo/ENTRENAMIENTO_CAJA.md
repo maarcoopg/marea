@@ -1,6 +1,6 @@
 # Regla `vivo_entrenamiento`: el vivo puede leer la caja solo para entrenar
 
-Cambio de protocolo aprobado por Marco el 15/12/2026 (entrada `cambio_protocolo` en
+Cambio de protocolo aprobado por Marco el 14/12/2026 (entrada `cambio_protocolo` en
 `registry/experiments.jsonl`). Pasa al PROTOCOLO público (§0 y §9).
 
 ## Regla
