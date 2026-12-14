@@ -198,7 +198,67 @@ class Registry:
             lines.append(f"| {d['id']} | {e['ts_utc']} | {d['estado']} | {commit} | {hip} |")
         if not exps:
             lines.append("| - | - | - | - | Sin experimentos todavía |")
+        lines += self._tabla_resultados()
         path = self.root / LEADERBOARD
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
         return path
+
+    def _tabla_resultados(self) -> list[str]:
+        entries = self.experiments.entries()
+        res = {e["datos"]["id"]: e["datos"] for e in entries if e["tipo"] == "resultado"}
+        if not res:
+            return []
+        promo = {e["datos"]["id"]: e["datos"] for e in entries if e["tipo"] == "promocion"}
+        campeones = [e["datos"]["id"] for e in entries if e["tipo"] == "campeon"]
+        nombres = {
+            e["datos"]["id"]: e["datos"]["hipotesis"].split(":")[0]
+            for e in entries
+            if e["tipo"] == "experimento"
+        }
+        lines = [
+            "",
+            "## Resultados en Desarrollo (exploratorio; cliente HIPOTÉTICO y SIMULADO)",
+            "",
+            f"- Experimentos con resultado: **{len(res)}** (de N = {self.n_global()})",
+            f"- Campeón vigente: **{campeones[-1] if campeones else 'ninguno'}**",
+            "- Ahorro = coste(C*) - coste(D), C* = la mejor de C y C2 en cada periodo; EUR sin "
+            "impuestos ni término de potencia. Fracción = ahorro(D) / ahorro(E) (E = oráculo "
+            "del horizonte, no es un techo global).",
+            "",
+            "| ID | Nombre | Ahorro Dev-A EUR/día | Ahorro Dev-B EUR/día | Ahorro total EUR | "
+            "Fracción vs E | MAE precio D+1 EUR/MWh | nMAE FV | Sesgo FV | nMAE consumo | "
+            "Promoción |",
+            "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|",
+        ]
+        for i, r in sorted(res.items()):
+            n2, n1 = r["nivel2"], r["nivel1"]
+            pr = promo.get(i)
+            if pr is None:
+                estado = "pendiente"
+            elif pr["aceptada"]:
+                estado = "sí" + (" (inicial)" if pr.get("campeon_anterior") is None else "")
+            else:
+                estado = "no: " + "; ".join(pr["motivos"]).replace("|", "/")
+            frac = n2["total"]["fraccion_D_sobre_E"]
+            lines.append(
+                f"| {i} | {nombres.get(i, '-')} | {_num(n2['dev_a']['ahorro_D_eur_dia'])} | "
+                f"{_num(n2['dev_b']['ahorro_D_eur_dia'])} | "
+                f"{_num(n2['total']['ahorro_D_eur'], '.0f')} | "
+                f"{'-' if frac is None else f'{frac:.1%}'} | "
+                f"{n1['precio_d1_mae_eur_mwh']:.1f} | {n1['fv_d_nmae']:.3f} | "
+                f"{n1['fv_d_sesgo']:+.3f} | {n1['consumo_d_nmae']:.3f} | {estado} |"
+            )
+        spa = [p for p in promo.values() if "spa_descriptivo" in p]
+        if spa:
+            u = spa[-1]["spa_descriptivo"]
+            lines += [
+                "",
+                f"SPA de Hansen (descriptivo, no es puerta) en la última promoción: p = "
+                f"{u['p_valor']:.3f} con {u['candidatos']} candidatos frente al campeón.",
+            ]
+        return lines
+
+
+def _num(v: float | None, fmt: str = ".2f") -> str:
+    return "-" if v is None else format(v, fmt)

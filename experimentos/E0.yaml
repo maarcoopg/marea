@@ -1,0 +1,9 @@
+# E0: línea D con los previsores triviales (persistencia). Campeón inicial.
+nombre: E0-trivial
+cliente: mixto
+reentrenamiento: {cadencia: mensual}
+previsores:
+  precio: {tipo: persistencia}   # publicado si ya lo está; si no, el último día publicado
+  fv: {tipo: persistencia}       # perfil del último día con FV observada (ERA5, ~6 días)
+  t_ext: {tipo: persistencia}
+  consumo: {tipo: persistencia}  # mismo cuarto 7 (o 14) días antes

@@ -21,6 +21,7 @@ dependencies = [
     "zstandard>=0.22",
     "pyomo>=6.7",
     "highspy>=1.7",
+    "lightgbm>=4.3",
 ]
 
 [project.optional-dependencies]

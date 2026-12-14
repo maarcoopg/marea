@@ -1,0 +1,16 @@
+# E2: E1 + consumo base = perfil del día más reciente del mismo tipo de día español
+# (laborable / sábado / domingo-festivo, festivos nacionales y de Aragón).
+nombre: E2-consumo-tipo-dia
+cliente: mixto
+reentrenamiento: {cadencia: mensual}
+previsores:
+  precio: {tipo: persistencia}
+  fv:
+    tipo: meteo_pvlib
+    serie: meteo_prev__ecmwf_ifs025__zaragoza
+    respaldo: meteo_prev__icon_eu__zaragoza
+  t_ext:
+    tipo: meteo
+    serie: meteo_prev__ecmwf_ifs025__zaragoza
+    respaldo: meteo_prev__icon_eu__zaragoza
+  consumo: {tipo: estacional}

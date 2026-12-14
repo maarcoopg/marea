@@ -67,3 +67,9 @@ def on_remote(repo: Path, commit: str) -> bool:
 def last_commit_touching(repo: Path, relpath: str) -> str | None:
     proc = _git(repo, "log", "-n", "1", "--format=%H", "--", relpath, check=False)
     return proc.stdout.strip() or None
+
+
+def changed_between(repo: Path, a: str, b: str = "HEAD") -> list[str]:
+    """Rutas que cambian entre los commits ``a`` y ``b``."""
+    out = _git(repo, "diff", "--name-only", a, b).stdout
+    return [line.strip() for line in out.splitlines() if line.strip()]
