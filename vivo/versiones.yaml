@@ -11,3 +11,10 @@ versiones:
   - nombre: E7
     etiqueta: vivo-E7  # EXP-0008, campeón con la regla v2 (14/12/2026); commit 1409e86
     config: experimentos/E7.yaml
+  # E7.1 = vivo-E7 + SOLO el arreglo del cliente del consumo (rama vivo-consumo): los previsores
+  # de consumo leen la serie del cliente del modo (consumo_base_vivo en el vivo); vivo-E7 leía
+  # siempre consumo_base_dev. Misma config. Se puntúa solo desde su propia congelación; E7 no
+  # cambia ni se reescribe (docs/protocolo.md §9).
+  - nombre: E7.1
+    etiqueta: vivo-E7.1  # crearla sobre el commit de main que fusione vivo-consumo
+    config: experimentos/E7.yaml

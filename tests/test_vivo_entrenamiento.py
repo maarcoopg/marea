@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from datetime import date
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -22,10 +23,13 @@ from marea.data.loader import (
     vault_access_granted,
 )
 from marea.errors import ProtocolError, VaultLocked
+from marea.forecast.base import Cadencia
+from marea.forecast.consumo import ConsumoEstacional, ConsumoLGBM
 from marea.jobs import nucleo, plan_dia, score_live
 from marea.jobs.sellos import AlmacenVivo
 from marea.protocol import provenance
 from marea.protocol.zones import load_zones
+from marea.timeutils import local_midnight_utc
 from tests import sintetico
 
 CAJA = ("2026-06-01", "2026-06-08")
@@ -74,6 +78,67 @@ def test_a_el_plan_del_vivo_usa_historia_de_la_caja(tmp_path, loader, monkeypatc
     assert len(plan["consignas"]["ts_utc"]) == 96
     texto = str(plan)
     assert "2026-06" not in texto  # el plan no expone nada de fechas de la caja
+
+
+def _contexto(banco, loader, modo, dia):
+    m0 = local_midnight_utc(dia)
+    fd = nucleo.fuente(banco, loader, modo, m0, m0 + pd.Timedelta(days=2))
+    ctx = nucleo.ContextoVivo(banco, fd, loader, modo.zones, artefactos_dir=None)
+    ctx.inicio_modo = modo.inicio
+    return ctx
+
+
+def test_a_el_consumo_del_vivo_aprende_del_cliente_vivo(zones, monkeypatch):
+    """Los previsores de consumo leen la serie del cliente del modo (antes: siempre la de
+    Desarrollo, también en el vivo). Las dos series difieren para que se note cuál se usa."""
+    monkeypatch.setenv("MAREA_SEMILLA_SECRETA", "secreto-de-prueba")
+    fr = sintetico.frames("2026-05-01", "2027-01-20")
+    dev = fr[sintetico.SERIES["consumo"]]
+    fr[nucleo.SERIE_CONSUMO_VIVO] = dev.assign(consumo_pu=dev["consumo_pu"] * 1.5)
+    ld = DataLoader(MemoryBackend(fr), zones, cache=True)
+    banco = load_banco("mixto")
+    dia = date(2026, 12, 16)
+    tau = pd.Timestamp("2026-12-15T13:00Z")
+    idx = pd.date_range(local_midnight_utc(dia), periods=96, freq="15min")
+    modo = nucleo.Modo("vivo", zones).para_entrenar()
+    with modo.permiso():
+        ctx = _contexto(banco, ld, modo, dia)
+        est = ConsumoEstacional(ctx)
+        assert est.serie == nucleo.SERIE_CONSUMO_VIVO
+        assert ConsumoLGBM(ctx, Cadencia()).est.serie == nucleo.SERIE_CONSUMO_VIVO
+        pred = est.prever(tau, idx)
+        vivo = ConsumoEstacional(ctx, nucleo.SERIE_CONSUMO_VIVO).prever(tau, idx)
+        de_dev = ConsumoEstacional(ctx, sintetico.SERIES["consumo"]).prever(tau, idx)
+    assert np.isfinite(pred).all()
+    np.testing.assert_allclose(pred, vivo)
+    np.testing.assert_allclose(pred, de_dev * 1.5)
+    # En el modo simulado (Desarrollo) sigue siendo la serie de Desarrollo.
+    ctx_sim = _contexto(banco, ld, nucleo.Modo("simulado", zones), date(2024, 4, 9))
+    assert ConsumoEstacional(ctx_sim).serie == sintetico.SERIES["consumo"]
+
+
+def test_a_plan_vivo_con_consumo_estacional_sin_serie_de_desarrollo(tmp_path, loader, monkeypatch):
+    """Con solo la serie del cliente vivo, el previsor de consumo no cae a respaldo."""
+    monkeypatch.setenv("MAREA_SEMILLA_SECRETA", "secreto-de-prueba")
+    cfg = tmp_path / "cfg.yaml"
+    cfg.write_text(
+        "previsores:\n  precio: {tipo: persistencia}\n  consumo: {tipo: estacional}\n",
+        encoding="utf-8",
+    )
+    dia = date(2026, 12, 16)
+    modo = nucleo.Modo("vivo", load_zones())
+    plan = plan_dia.plan_version(
+        dia,
+        cfg,
+        "T",
+        AlmacenVivo(tmp_path / "e"),
+        modo,
+        dia,
+        loader=loader,
+        banco=load_banco("mixto"),
+    )
+    consumo = plan["respaldos_prevision"]["base_kw"]
+    assert consumo["cuartos"] > 0 and consumo["respaldo"] == 0
 
 
 def test_b_el_permiso_solo_existe_dentro_del_vivo():

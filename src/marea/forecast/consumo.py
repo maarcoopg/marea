@@ -8,6 +8,11 @@
 
 El consumo observado llega con 15 min de retraso: en ``tau`` (14:00 de D-1) se conoce hasta
 esa hora; el último día completo es D-2.
+
+La serie de consumo es, por defecto, la del cliente de la fuente de datos del contexto
+(``ctx.fuente.series["consumo"]``): ``consumo_base_dev`` en Desarrollo y en el modo simulado,
+``consumo_base_vivo`` en el vivo. Hasta la versión ``vivo-E7`` el valor por defecto era fijo
+(``consumo_base_dev``) y el vivo aprendía del cliente de Desarrollo (docs/limitaciones.md).
 """
 
 from __future__ import annotations
@@ -16,7 +21,7 @@ import numpy as np
 import pandas as pd
 
 from marea.config import TZ_LOCAL
-from marea.consumo import SERIE_DEV, tipo_dia
+from marea.consumo import tipo_dia
 from marea.forecast.base import (
     LGBM_PULSO,
     Cadencia,
@@ -75,12 +80,17 @@ class TablaDiaria:
         return int(pos[-1]) if len(pos) else None
 
 
+def serie_consumo(ctx: Contexto) -> str:
+    """Serie de consumo del cliente que sirve la fuente de datos (dev, vivo o caja)."""
+    return ctx.fuente.series["consumo"]
+
+
 class ConsumoEstacional:
     columna = "base_kw"
 
-    def __init__(self, ctx: Contexto, serie: str = SERIE_DEV) -> None:
+    def __init__(self, ctx: Contexto, serie: str | None = None) -> None:
         self.nombre = "consumo_estacional_tipo_dia"
-        self.ctx, self.serie = ctx, serie
+        self.ctx, self.serie = ctx, serie or serie_consumo(ctx)
         self._tabla: TablaDiaria | None = None
 
     @property
@@ -133,7 +143,7 @@ class ConsumoLGBM(Reentrenable):
         ctx: Contexto,
         cadencia: Cadencia,
         *,
-        serie: str = SERIE_DEV,
+        serie: str | None = None,
         meteo: str = SERIE_PRINCIPAL,
         respaldo: str | None = SERIE_RESPALDO,
         ventana_dias: int = 365,
