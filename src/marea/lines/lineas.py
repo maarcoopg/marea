@@ -8,9 +8,9 @@
 - E: optimizador con previsión perfecta (oráculo del horizonte, no es un techo global).
 - Oráculos parciales: D con solo la FV perfecta o solo el precio perfecto.
 
-Para D/E, cada día D: a las 14:00 de D−1 se toma el estado real (foto del simulador), el
+Para D/E, cada día D: a las 14:00 de D-1 se toma el estado real (foto del simulador), el
 previsor dice lo que sabe de él, y se estima el estado a las 00:00 de D simulando el resto
-de D−1 con el plan anterior y las previsiones (PROTOCOLO §0.7). Con ese estado se planifica
+de D-1 con el plan anterior y las previsiones (PROTOCOLO §0.7). Con ese estado se planifica
 la ventana D, D+1 y se ejecuta solo D con datos reales.
 """
 
@@ -65,7 +65,7 @@ def _entradas(banco: Banco, df: pd.DataFrame, *, sin_fv: bool = False) -> Entrad
 
 
 def decision(dia: date) -> pd.Timestamp:
-    """Instante de decisión para el día ``dia``: 14:00 de D−1, hora de España."""
+    """Instante de decisión para el día ``dia``: 14:00 de D-1, hora de España."""
     v = dia - timedelta(days=1)
     return pd.Timestamp(v.year, v.month, v.day, HORA_DECISION, tz=TZ_LOCAL).tz_convert("UTC")
 

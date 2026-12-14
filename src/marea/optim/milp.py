@@ -8,23 +8,24 @@ recortes.
 Variables por cuarto t (dt = 0,25 h): imp, exp, carga, descarga, e (energía al final de t),
 fv_usada, p_frio, T (al final de t) y la potencia de cada sesión de carga de furgoneta.
 
-- Balance: ``imp − exp = base + p_frio + Σve + carga − descarga − fv_usada``.
+- Balance: ``imp - exp = base + p_frio + Σve + carga - descarga - fv_usada``.
 - ``imp ≤ contratada(t)`` (holgura muy penalizada); ``exp ≤ límite``; ``exp ≤ fv_usada``
   (la batería no vierte); ``fv_usada ≤ fv``.
-- Batería: ``e_t = e_{t−1} + (carga·eta_c − descarga/eta_d)·dt``, ``e ∈ [e_min, e_max]``.
-- Frío: ``T_t = T_{t−1} + dt/C·(Q_int + UA·(T_ext − T_{t−1}) − COP·p_frio)``, ``T ∈ [t_min,
+- Batería: ``e_t = e_{t-1} + (carga·eta_c - descarga/eta_d)·dt``, ``e ∈ [e_min, e_max]``.
+- Frío: ``T_t = T_{t-1} + dt/C·(Q_int + UA·(T_ext - T_{t-1}) - COP·p_frio)``, ``T ∈ [t_min,
   t_max]`` (holgura penalizada solo para que nunca sea infactible).
 - Flota: cada sesión carga solo conectada, a ≤ cargador; si sale dentro de la ventana,
   entrega exactamente lo que falta (holgura penalizada); si no, ≤ lo que falta y lo
   pendiente se valora al final.
 
-Objetivo: ``Σ dt·(p_compra·imp − p_exc·exp + desgaste·descarga) + penalizaciones −
-valor_terminal``. Valor terminal (parametrizable, ``ValorTerminal``): precio ``vt`` = factor ×
+Objetivo: ``Σ dt·(p_compra·imp - p_exc·exp + desgaste·descarga) + penalizaciones -
+valor_terminal``. Valor terminal (parametrizable, ``ValorTerminal``): precio ``vt`` = factor x
 media de p_compra prevista en los últimos ``ventana_cuartos``; batería ``vt·eta_d·e_fin``;
-flota pendiente ``−vt/rendimiento`` por kWh; frío ``−C·(T_fin − consigna)/cop_ref·vt``.
+flota pendiente ``-vt/rendimiento`` por kWh; frío ``-C·(T_fin - consigna)/cop_ref·vt``.
 
-Sin binarias por defecto (``exclusividad_bateria=True`` añade una por cuarto): importar y exportar a la vez no compensa (p_compra > p_exc siempre) y cargar
-y descargar a la vez solo pierde energía (pérdidas + desgaste); un test lo comprueba.
+Sin binarias por defecto (``exclusividad_bateria=True`` añade una por cuarto): importar y
+exportar a la vez no compensa (p_compra > p_exc siempre) y cargar y descargar a la vez solo
+pierde energía (pérdidas + desgaste); un test lo comprueba.
 El tope mensual de compensación no entra (se aplica en la liquidación).
 """
 
@@ -162,7 +163,7 @@ def planificar(
 
     pend = {}
     for j in J:
-        van, k0, k1, energia, sale = trab[j]
+        _van, k0, k1, energia, sale = trab[j]
         entregado = sum(m.v[j, t] for t in range(k0, k1)) * DT_H * fl.rendimiento
         if sale:
             m.add_component(f"c_ve{j}", pyo.Constraint(expr=entregado + m.s_ve[j] == energia))

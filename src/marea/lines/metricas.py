@@ -1,6 +1,6 @@
 """Métricas de decisión (PROTOCOLO §0.8 y §0.14).
 
-ahorro(X) = coste(C*) − coste(X), con C* = la mejor (más barata) de C y C2 en el periodo.
+ahorro(X) = coste(C*) - coste(X), con C* = la mejor (más barata) de C y C2 en el periodo.
 fracción capturada = ahorro(D) / ahorro(E). E es el oráculo del horizonte, no un techo
 global. Siempre se publica junto a ahorro(D), nunca sola.
 """

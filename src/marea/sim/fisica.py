@@ -4,7 +4,7 @@ En cada cuarto: llegan/salen furgonetas, el controlador pide consignas (frío y 
 después la batería, conociendo la demanda neta real), y el simulador las aplica con los
 datos REALES recortando lo imposible:
 
-- Frío (1 nodo, Euler explícito): ``T' = T + dt/C·(Q_int + UA·(T_ext − T) − COP·P)``. Si la
+- Frío (1 nodo, Euler explícito): ``T' = T + dt/C·(Q_int + UA·(T_ext - T) - COP·P)``. Si la
   consigna sacaría T de [t_min, t_max], se corrige la potencia (dentro de 0..máx).
 - Flota: cada furgoneta conectada carga su consigna (0..cargador), sin pasar de lo que le
   falta; si con la potencia máxima ya no llegaría a la salida, carga forzada.
@@ -15,7 +15,7 @@ datos REALES recortando lo imposible:
   forzada y frío hasta su mínimo; si aun así no basta se anota ``exceso_kw``); vertido ≤
   límite (se recorta FV). La red cubre todas las desviaciones.
 
-Balance en cada cuarto: ``imp − exp = base + frio + ve + carga − descarga − fv_usada``.
+Balance en cada cuarto: ``imp - exp = base + frio + ve + carga - descarga - fv_usada``.
 """
 
 from __future__ import annotations
@@ -70,7 +70,7 @@ class Controlador(Protocol):
         ...
 
     def bateria(self, k: int, ent: Entradas, estado: Estado, neto_kw: float) -> float:
-        """Consigna de la batería (kW AC, + carga, − descarga); ``neto_kw`` = demanda − FV."""
+        """Consigna de la batería (kW AC, + carga, - descarga); ``neto_kw`` = demanda - FV."""
         ...
 
 

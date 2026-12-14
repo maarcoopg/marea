@@ -2,7 +2,7 @@
 
 Los controles basados en reglas son reactivos (como un inversor o un termostato reales):
 ven el estado y la medida del cuarto actual, nunca el futuro. C2 además usa los precios
-del día D, ya publicados a las 14:00 de D−1 (PROTOCOLO §0.14).
+del día D, ya publicados a las 14:00 de D-1 (PROTOCOLO §0.14).
 """
 
 from __future__ import annotations
