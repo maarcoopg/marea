@@ -26,3 +26,7 @@ __pycache__/
 node_modules/
 web/dist/
 reports/
+
+# Vivo: carpeta de estado local (checkout de la rama sellos) y base SQLite derivada
+_estado/
+data/live.db
