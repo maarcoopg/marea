@@ -1,4 +1,5 @@
-import {Aviso, Cabecera, Cifra} from '../comp/ui';
+import {Aviso, Cabecera, Cifra, Lectura} from '../comp/ui';
+import {Ayuda} from '../comp/Ayuda';
 import {REPO, useVivo} from '../lib/datos';
 import {eur, fecha, fechaCorta, hashCorto, num} from '../lib/formato';
 
@@ -24,11 +25,15 @@ export function EnVivo() {
       </Cabecera>
       {ensayo && <Aviso tono="ensayo"><b>Ensayo.</b> Hasta el 4 de enero de 2027 esta página muestra días de Desarrollo en el formato exacto del vivo para comprobar la publicación. No son resultados en vivo ni sellos reales.</Aviso>}
 
+      <Lectura>
+        Las cifras resumen los días ya puntuados. La gráfica muestra, día a día, cuánto ahorró Marea frente a la mejor regla simple <Ayuda t="regla" />:
+        hacia arriba (verde) gana, hacia abajo (coral) pierde. Las tablas son el registro completo de versiones y sellos <Ayuda t="sello" />.
+      </Lectura>
       <div className="cifras">
         <Cifra valor={String(dias.length)} pie={`días puntuados${ensayo ? ' (ensayo)' : ''}`} />
-        <Cifra valor={opt?.ahorro_eur_dia != null ? eur(opt.ahorro_eur_dia) : '—'} pie={`ahorro medio por día de ${opt?.version ?? 'la versión'} frente a ${ref}`} tono="bat" />
+        <Cifra valor={opt?.ahorro_eur_dia != null ? eur(opt.ahorro_eur_dia) : '—'} pie={`ahorro medio por día de Marea (${opt?.version ?? 'versión'}) frente a la regla ${ref}`} tono="bat" />
         <Cifra valor={planes.length ? `${num((aTiempo / planes.length) * 100, 0)} %` : '—'} pie={`planes sellados a tiempo (${aTiempo} de ${planes.length})`} />
-        <Cifra valor={String(vivo.respaldos_total)} pie="días con respaldo (regla C)" />
+        <Cifra valor={String(vivo.respaldos_total)} pie="días en que falló el plan y se aplicó la regla de respaldo (C)" />
       </div>
 
       {ahorros.length > 0 && (
@@ -45,7 +50,7 @@ export function EnVivo() {
               );
             })}
           </svg>
-          <figcaption>Ahorro de {opt?.version} frente a {ref} cada día, en euros. Indicativo con pocas semanas: no se extrapola a un año.</figcaption>
+          <figcaption>Ahorro de Marea ({opt?.version}) frente a la regla {ref} cada día, en euros; la línea central es 0 €. Indicativo con pocas semanas: no se extrapola a un año.</figcaption>
         </figure>
       )}
 
@@ -53,7 +58,7 @@ export function EnVivo() {
         <h2 id="t-clas">Clasificación por versión</h2>
         <div className="tabla-scroll">
           <table className="tabla">
-            <thead><tr><th scope="col">Versión</th><th scope="col">Desde</th><th scope="col" className="n">Días</th><th scope="col" className="n">Respaldos</th><th scope="col" className="n">Coste</th><th scope="col" className="n">Ahorro vs C*</th></tr></thead>
+            <thead><tr><th scope="col">Versión</th><th scope="col">Desde</th><th scope="col" className="n">Días</th><th scope="col" className="n">Respaldos</th><th scope="col" className="n">Coste</th><th scope="col" className="n">Ahorro frente a la regla</th></tr></thead>
             <tbody>
               {vivo.clasificacion.map((c) => (
                 <tr key={c.version}><td>{c.version}</td><td>{fechaCorta(c.desde)}</td><td className="n">{c.dias}</td><td className="n">{c.dias_respaldo}</td><td className="n">{eur(c.coste_eur)}</td><td className="n">{c.ahorro_eur != null ? `${eur(c.ahorro_eur)} (${c.comparador})` : '—'}</td></tr>
@@ -68,7 +73,7 @@ export function EnVivo() {
         <h2 id="t-sellos">Sellos</h2>
         <div className="tabla-scroll">
           <table className="tabla">
-            <thead><tr><th scope="col">#</th><th scope="col">Día</th><th scope="col">Versión</th><th scope="col">Sellado (UTC)</th><th scope="col">A tiempo</th><th scope="col">Hash del plan</th></tr></thead>
+            <thead><tr><th scope="col">#</th><th scope="col">Día</th><th scope="col">Versión</th><th scope="col">Sellado (UTC)</th><th scope="col">A tiempo</th><th scope="col">Huella del plan</th></tr></thead>
             <tbody>
               {[...planes].reverse().map((s) => (
                 <tr key={s.n}>

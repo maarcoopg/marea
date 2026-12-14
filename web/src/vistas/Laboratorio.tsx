@@ -1,9 +1,10 @@
-import {Aviso, Cabecera, Cifra} from '../comp/ui';
+import {Aviso, Cabecera, Cifra, Lectura} from '../comp/ui';
+import {Ayuda} from '../comp/Ayuda';
 import {REPO, useDatos, type Experimento, type Laboratorio as Lab} from '../lib/datos';
 import {eur, fecha, hashCorto, num, pct} from '../lib/formato';
 
 const NOMBRES: Record<string, string> = {
-  fv: 'FV perfecta', precio: 'Precio perfecto', consumo: 'Consumo perfecto', series: 'Todas las series perfectas',
+  fv: 'Producción solar perfecta', precio: 'Precio perfecto', consumo: 'Consumo perfecto', series: 'Todas las series perfectas',
 };
 const HITOS: Record<string, string> = {
   zonas_bloqueadas: 'Zonas de datos bloqueadas (zonas-v1)',
@@ -37,15 +38,19 @@ export function Laboratorio() {
 
   return (
     <article className="vista">
-      <Cabecera titulo="Laboratorio" etiqueta="Registro de experimentos · encadenado por hash">
-        <p>Cada idea se registra con su hipótesis <em>antes</em> de ejecutarla y cuenta en N aunque salga mal. Un candidato solo sustituye al campeón si mejora en Dev-A y en Dev-B, supera el efecto mínimo y el límite inferior del bootstrap por bloques (7 y 14 días) es positivo.</p>
+      <Cabecera titulo="Ideas probadas" etiqueta="Registro de experimentos · encadenado por hash">
+        <p>Cada idea para mejorar Marea se apunta con su hipótesis <em>antes</em> de probarla y cuenta aunque salga mal. Una idea solo sustituye a la versión vigente («campeón») si ahorra más en 2024 y en 2025, por un margen mínimo fijado de antemano y que resista la prueba de margen <Ayuda t="bootstrap" />.</p>
       </Cabecera>
+      <Lectura>
+        Arriba, el resumen. Debajo, cada idea en el orden en que se registró: qué se quería probar, cuánto ahorró al día frente a la regla simple en cada año,
+        qué parte del ahorro máximo teórico consiguió <Ayuda t="oraculo" /> y cuánto se equivocaron sus previsiones <Ayuda t="mae" />. La etiqueta de la derecha dice si se adoptó.
+      </Lectura>
 
       <div className="cifras">
-        <Cifra valor={String(lab.n_global)} pie="candidatos evaluados (N global, no se reinicia)" />
-        <Cifra valor={camp ? titulo(camp).codigo : '—'} pie={`campeón vigente (${lab.campeon ?? '—'})`} tono="bat" />
-        <Cifra valor={camp?.resultado ? eur(camp.resultado.ahorro_total_eur_dia) : '—'} pie="ahorro del campeón por día frente a C*, Desarrollo" />
-        <Cifra valor={`${lab.aperturas_caja}/1`} pie="aperturas de la caja fuerte" />
+        <Cifra valor={String(lab.n_global)} pie={<>ideas evaluadas en total; el contador no se reinicia <Ayuda t="n" /></>} />
+        <Cifra valor={camp ? titulo(camp).codigo : '—'} pie={`versión vigente de Marea (${lab.campeon ?? '—'})`} tono="bat" />
+        <Cifra valor={camp?.resultado ? eur(camp.resultado.ahorro_total_eur_dia) : '—'} pie="ahorro al día de la versión vigente frente a la regla simple (2024-2025)" />
+        <Cifra valor={`${lab.aperturas_caja}/1`} pie={<>veces abierta la «caja fuerte» de 2026 <Ayuda t="caja" /></>} />
       </div>
 
       <ol className="exps">
@@ -61,12 +66,12 @@ export function Laboratorio() {
               <p className="exp-hip"><b>Hipótesis registrada</b>{e.registrado_utc ? ` el ${fecha(e.registrado_utc.slice(0, 10))}` : ''}: {t.resto}</p>
               {r && (
                 <dl className="exp-num">
-                  <div><dt>Ahorro Dev-A</dt><dd>{eur(r.ahorro_dev_a_eur_dia)}/día</dd></div>
-                  <div><dt>Ahorro Dev-B</dt><dd>{eur(r.ahorro_dev_b_eur_dia)}/día</dd></div>
-                  <div><dt>Fracción de E</dt><dd>{pct(r.fraccion_vs_E, 1)}</dd></div>
-                  <div><dt>MAE precio D+1</dt><dd>{num(r.nivel1.precio_d1_mae_eur_mwh ?? null, 1)} €/MWh</dd></div>
-                  <div><dt>nMAE FV</dt><dd>{num(r.nivel1.fv_d_nmae ?? null, 3)}</dd></div>
-                  <div><dt>nMAE consumo</dt><dd>{num(r.nivel1.consumo_d_nmae ?? null, 3)}</dd></div>
+                  <div><dt>Ahorro 2024</dt><dd>{eur(r.ahorro_dev_a_eur_dia)}/día</dd></div>
+                  <div><dt>Ahorro 2025</dt><dd>{eur(r.ahorro_dev_b_eur_dia)}/día</dd></div>
+                  <div><dt>Del techo teórico</dt><dd>{pct(r.fraccion_vs_E, 1)}</dd></div>
+                  <div><dt>Error precio mañana</dt><dd>{num(r.nivel1.precio_d1_mae_eur_mwh ?? null, 1)} €/MWh</dd></div>
+                  <div><dt>Error solar (nMAE)</dt><dd>{num(r.nivel1.fv_d_nmae ?? null, 3)}</dd></div>
+                  <div><dt>Error consumo (nMAE)</dt><dd>{num(r.nivel1.consumo_d_nmae ?? null, 3)}</dd></div>
                 </dl>
               )}
               {p && !p.aceptada && p.motivos.length > 0 && (
@@ -105,10 +110,11 @@ export function Laboratorio() {
       <section className="bloque" aria-labelledby="t-diag">
         <div className="bloque-cab">
           <h2 id="t-diag">Diagnóstico: ¿qué previsión pesa más?</h2>
+          <Lectura>Se repite la versión vigente dándole una sola serie perfecta (precio, producción solar o consumo). Cuanto más sube el ahorro, más merece la pena mejorar esa previsión.</Lectura>
           <p>{baseDiag ? `${titulo(baseDiag).codigo} (${baseDiag.id}, campeón cuando se hizo el análisis)` : 'El campeón'} con una sola serie sustituida por la real. No son candidatos ni cuentan en N: indican dónde merece la pena mejorar.</p>
         </div>
         <table className="tabla">
-          <thead><tr><th scope="col">Variante</th><th scope="col" className="n">Ahorro €/día</th><th scope="col" className="n">Fracción de E</th></tr></thead>
+          <thead><tr><th scope="col">Variante</th><th scope="col" className="n">Ahorro €/día</th><th scope="col" className="n">Del techo teórico</th></tr></thead>
           <tbody>
             {baseDiag?.resultado && <tr className="fila-base"><td>{titulo(baseDiag).codigo} tal cual</td><td className="n">{num(baseDiag.resultado.ahorro_total_eur_dia, 2)}</td><td className="n">{pct(baseDiag.resultado.fraccion_vs_E, 1)}</td></tr>}
             {analisis.map((a) => (

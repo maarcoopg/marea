@@ -1,5 +1,6 @@
 import {useState} from 'react';
-import {Aviso, Cabecera, Cifra} from '../comp/ui';
+import {Aviso, Cabecera, Cifra, Lectura} from '../comp/ui';
+import {Ayuda} from '../comp/Ayuda';
 import {useDatos, type ResultadoSens, type Sensibilidades} from '../lib/datos';
 import {eur, num, pct} from '../lib/formato';
 
@@ -40,8 +41,12 @@ export function QuePasaria() {
   return (
     <article className="vista">
       <Cabecera titulo="Qué pasaría si…" etiqueta="Sensibilidades predefinidas del banco de pruebas">
-        <p>Los supuestos del banco (coste de la batería, rendimiento, tarifa, tipo de cliente, regulación) se fijaron antes de comparar modelos. Aquí se mueve uno cada vez y se ve cómo cambia el ahorro del campeón. Se publican todas, también las que salen mal.</p>
+        <p>Los supuestos del banco (coste de la batería, rendimiento, tarifa, tipo de cliente, regulación) se fijaron antes de comparar modelos. Aquí se mueve uno cada vez y se ve cómo cambia el ahorro de la versión vigente de Marea. Se publican todas, también las que salen mal.</p>
       </Cabecera>
+      <Lectura>
+        Elige a la izquierda un supuesto y mueve el deslizador. Las cifras dicen cuánto ahorraría Marea al día frente a la regla simple <Ayuda t="regla" /> con ese valor.
+        El valor subrayado («base») es el que se usa en el resto de la web.
+      </Lectura>
       {s.estado !== 'completo' && (
         <Aviso tono="pendiente"><b>Cálculo pendiente.</b> {hechos} de {totales} puntos calculados. El valor base es el resultado real de Desarrollo; los demás aparecerán cuando se ejecuten las sensibilidades sobre el campeón.</Aviso>
       )}
@@ -75,8 +80,8 @@ export function QuePasaria() {
           <div className="cifras dos" aria-live="polite">
             {r ? (
               <>
-                <Cifra valor={eur(r.ahorro_D_eur_dia)} pie={`ahorro por día frente a C* con ${info.fmt(p.valores[i])}${esBase ? ' (base)' : ''}`} tono="bat" />
-                <Cifra valor={pct(r.fraccion_D_sobre_E, 0)} pie="del ahorro del oráculo E" />
+                <Cifra valor={eur(r.ahorro_D_eur_dia)} pie={`ahorro por día frente a la regla simple con ${info.fmt(p.valores[i])}${esBase ? ' (base)' : ''}`} tono="bat" />
+                <Cifra valor={pct(r.fraccion_D_sobre_E, 0)} pie={<>del ahorro máximo teórico, solo como techo de referencia <Ayuda t="oraculo" /></>} />
               </>
             ) : (
               <>
@@ -91,7 +96,7 @@ export function QuePasaria() {
               <span key={k} className="sello">{k === 'optimista' ? 'Optimista' : 'Pesimista'}: {v.resultado ? eur(v.resultado.ahorro_D_eur_dia) + '/día' : 'pendiente'}</span>
             ))}
           </div>
-          <p className="nota">Base: campeón {s.campeon}, {s.base.dias} días de Desarrollo, banco {s.version_banco}. {s.aviso}</p>
+          <p className="nota">Base: versión {s.campeon}, {s.base.dias} días de Desarrollo, banco {s.version_banco}. {s.aviso}</p>
         </div>
       </div>
     </article>
