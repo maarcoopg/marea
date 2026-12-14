@@ -9,5 +9,5 @@ versiones:
     etiqueta: vivo-E1  # crearla sobre el commit de main que se congela (tras fusionar F5)
     config: experimentos/E1.yaml
   - nombre: E7
-    etiqueta: vivo-E7  # EXP-0008, campeón con la regla v2 (15/12/2026); commit 1409e86
+    etiqueta: vivo-E7  # EXP-0008, campeón con la regla v2 (14/12/2026); commit 1409e86
     config: experimentos/E7.yaml
