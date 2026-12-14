@@ -24,3 +24,16 @@ export function Cabecera({titulo, children, etiqueta}: {titulo: string; children
     </header>
   );
 }
+
+/** Caja «Qué ves aquí / cómo leerlo» al principio de cada sección. */
+export function Lectura({children, titulo = 'Cómo leerlo'}: {children: ReactNode; titulo?: string}) {
+  return (
+    <div className="lectura">
+      <span className="lectura-t">{titulo}</span>
+      <p>{children}</p>
+    </div>
+  );
+}
+
+/** Frase de conclusión de una gráfica. */
+export const Conclusion = ({children}: {children: ReactNode}) => <p className="conclusion"><span aria-hidden="true">→ </span>{children}</p>;

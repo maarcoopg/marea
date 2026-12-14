@@ -7,8 +7,8 @@ const suscribe = (f: () => void) => { avisa.add(f); return () => { avisa.delete(
 
 export const RUTAS = [
   {ruta: '/', nombre: 'La nave', corto: 'Nave'},
-  {ruta: '/cuanto-aporta', nombre: '¿Cuánto aporta?', corto: 'Aporte'},
-  {ruta: '/laboratorio', nombre: 'Laboratorio', corto: 'Laboratorio'},
+  {ruta: '/cuanto-aporta', nombre: 'De dónde sale el ahorro', corto: 'Ahorro'},
+  {ruta: '/laboratorio', nombre: 'Ideas probadas', corto: 'Ideas'},
   {ruta: '/en-vivo', nombre: 'En vivo', corto: 'En vivo'},
   {ruta: '/que-pasaria-si', nombre: 'Qué pasaría si', corto: 'Supuestos'},
   {ruta: '/como-se-evalua', nombre: 'Cómo se evalúa', corto: 'Método'},

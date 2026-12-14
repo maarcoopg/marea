@@ -1,7 +1,10 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {Escenario, kw} from '../comp/Escenario';
 import {Linea24} from '../comp/Linea24';
-import {Aviso, Cifra, Etiqueta} from '../comp/ui';
+import {Aviso, Cifra, Conclusion, Etiqueta, Lectura} from '../comp/ui';
+import {Ayuda} from '../comp/Ayuda';
+import {Guia, useGuia} from '../comp/Guia';
+import {Leyenda} from '../comp/Leyenda';
 import type {EstadoNave} from '../escena/Nave';
 import {REPO, reducido, useDatos, useVivo, type Dia, type Escalones, type IndiceDias, type Laboratorio} from '../lib/datos';
 import {diaSemana, eur, fecha, hashCorto, num, pct} from '../lib/formato';
@@ -91,81 +94,157 @@ export function Portada() {
   const i = dia ? Math.min(Math.floor(idx), dia.cuartos - 1) : 0;
   const L = dia?.[linea];
   const etiquetas = dia && L ? [
-    {id: 'fv', titulo: 'Placas 90 kWp', valor: kw(dia.fv_kw[i]), tono: 'fv' as const},
-    {id: 'bateria', titulo: 'Batería 215 kWh', valor: `${Math.round(L.soc[i] * 100)} % · ${L.carga_kw[i] > 0.5 ? `carga ${kw(L.carga_kw[i])}` : L.descarga_kw[i] > 0.5 ? `entrega ${kw(L.descarga_kw[i])}` : 'en reposo'}`, tono: 'bat' as const},
+    {id: 'fv', titulo: 'Placas solares', valor: kw(dia.fv_kw[i]), tono: 'fv' as const},
+    {id: 'bateria', titulo: 'Batería', valor: `${Math.round(L.soc[i] * 100)} % · ${L.carga_kw[i] > 0.5 ? `carga ${kw(L.carga_kw[i])}` : L.descarga_kw[i] > 0.5 ? `entrega ${kw(L.descarga_kw[i])}` : 'en reposo'}`, tono: 'bat' as const},
     {id: 'frio', titulo: 'Cámara de frío', valor: `${kw(L.frio_kw[i])} · ${num(L.t_frio[i], 1)} °C`, tono: 'frio' as const},
     {id: 've', titulo: '3 furgonetas', valor: L.ve_kw[i] > 0.2 ? `cargan ${kw(L.ve_kw[i])}` : enCasa(dia.dia, i / 4) ? 'aparcadas' : 'en ruta', tono: 've' as const},
-    {id: 'red', titulo: 'Red', valor: L.exp_kw[i] > L.imp_kw[i] ? `vierte ${kw(L.exp_kw[i])}` : `compra ${kw(L.imp_kw[i])}`, tono: 'red' as const},
+    {id: 'red', titulo: 'Red eléctrica', valor: L.exp_kw[i] > L.imp_kw[i] ? `vende ${kw(L.exp_kw[i])}` : `compra ${kw(L.imp_kw[i])}`, tono: 'red' as const},
   ] : [];
 
   const reg = dia?.coste_registrado_eur;
   const comp = dia?.comparador_dia as 'C' | 'C2' | undefined;
+  const lectura = useMemo(() => {
+    if (!dia) return null;
+    const pc = dia.precio_compra_eur_kwh, s = dia.D.soc;
+    const am = (a: number[], f: (x: number, y: number) => boolean) => a.reduce((b, v, k) => (f(v, a[b]) ? k : b), 0);
+    const iMin = am(pc, (x, y) => x < y), iMax = am(pc, (x, y) => x > y), iSoc = am(s, (x, y) => x > y);
+    return {hMin: dia.hora_local[iMin], hMax: dia.hora_local[iMax], pMin: pc[iMin], pMax: pc[iMax], hSoc: dia.hora_local[iSoc], soc: s[iSoc]};
+  }, [dia]);
+  const [guia, setGuia] = useGuia();
 
   return (
     <>
       <section className="heroe" aria-labelledby="t-heroe">
-        <div className="heroe-texto">
-          <Etiqueta>Cliente hipotético y simulado · Zaragoza</Etiqueta>
-          <h1 id="t-heroe">Cuándo cargar y cuándo gastar la batería de una nave, decidido a las 14:00 del día anterior.</h1>
-          <p className="entradilla">
-            Una nave con placas, batería, cámara de frío y tres furgonetas eléctricas. Cada tarde, con los precios
-            ya publicados y la meteo prevista, un optimizador fija el plan de cada cuarto de hora del día siguiente.
-            Aquí se reproduce un día de la zona de Desarrollo; arrastra la línea de tiempo.
-          </p>
-        </div>
+        <Etiqueta>Proyecto de portfolio · cliente hipotético y simulado</Etiqueta>
+        <h1 id="t-heroe">Una batería que decide sola, con un día de antelación, cuándo cargar y cuándo gastar.</h1>
+        <p className="entradilla">
+          Marea planifica la energía de una nave industrial inventada en Zaragoza. Funciona con precios de la luz
+          y tiempo reales; el consumo, la nave y sus equipos son simulados.
+        </p>
+        <Claves />
+      </section>
 
-        <div className="reproductor">
-          <div className="rep-barra">
-            <div className="segmentos" role="radiogroup" aria-label="Día de ejemplo">
+      <section className="reproductor" aria-labelledby="t-rep">
+        <div className="rep-cab">
+          <div>
+            <h2 id="t-rep">Un día en la nave, cuarto de hora a cuarto de hora</h2>
+            <Lectura titulo="Qué ves aquí">
+              La nave reproduce un día real de precios y tiempo. Elige el día y quién gobierna la batería; pulsa ▶ o
+              arrastra la línea de tiempo de abajo. Los cables muestran por dónde pasa la energía en cada momento.
+            </Lectura>
+          </div>
+          {!guia && <button type="button" className="boton boton-sec" onClick={() => setGuia(true)}>Cómo leer la nave</button>}
+        </div>
+        {guia && <Guia onCierra={() => setGuia(false)} />}
+
+        <div className="rep-barra">
+          <div className="control">
+            <span className="control-t" id="t-dia">Día de ejemplo <small>(y lo que ahorra Marea ese día)</small></span>
+            <div className="segmentos" role="radiogroup" aria-labelledby="t-dia">
               {indice.d?.dias.map((d) => (
-                <button key={d.dia} role="radio" aria-checked={d.dia === elegido} className={d.dia === elegido ? 'activo' : ''} onClick={() => setElegido(d.dia)}>
+                <button key={d.dia} role="radio" aria-checked={d.dia === elegido} className={d.dia === elegido ? 'activo' : ''} onClick={() => setElegido(d.dia)} title={d.titulo}>
                   <span className="seg-f">{fechaCorta(d.dia)}</span>
                   <span className={`seg-v ${d.ahorro_D_eur < 0 ? 'neg' : ''}`}>{d.ahorro_D_eur >= 0 ? '+' : ''}{num(d.ahorro_D_eur, 2)} €</span>
                 </button>
               ))}
             </div>
-            <div className="segmentos seg-lin" role="radiogroup" aria-label="Qué gestiona la batería">
-              <button role="radio" aria-checked={linea === 'D'} className={linea === 'D' ? 'activo' : ''} onClick={() => setLinea('D')}>Optimizador (D)</button>
-              <button role="radio" aria-checked={linea === 'Cstar'} className={linea === 'Cstar' ? 'activo' : ''} onClick={() => setLinea('Cstar')}>Regla (C*)</button>
+          </div>
+          <div className="control">
+            <span className="control-t" id="t-lin">Quién gobierna la batería</span>
+            <div className="segmentos seg-lin" role="radiogroup" aria-labelledby="t-lin">
+              <button role="radio" aria-checked={linea === 'D'} className={linea === 'D' ? 'activo' : ''} onClick={() => setLinea('D')}>Con Marea</button>
+              <button role="radio" aria-checked={linea === 'Cstar'} className={linea === 'Cstar' ? 'activo' : ''} onClick={() => setLinea('Cstar')}>Regla simple</button>
             </div>
+            <span className="control-n">Con Marea = optimizador «D» <Ayuda t="marea" /> · Regla simple = «C*» <Ayuda t="regla" /></span>
           </div>
+        </div>
 
-          <div className="rep-escena">
-            <Escenario estado={estado} etiquetas={etiquetas} />
-            {dia && L && (
-              <div className="rep-hora" aria-live="off">
-                <span className="rep-hh">{dia.hora_local[i]}</span>
-                <span className="rep-fecha">{diaSemana(dia.dia)}, {fecha(dia.dia)}</span>
-                <span className="rep-precio">{num(dia.precio_compra_eur_kwh[i], 3)} €/kWh compra</span>
-              </div>
-            )}
-            <button className="rep-play" onClick={() => setPlay((p) => !p)} aria-pressed={play} aria-label={play ? 'Pausar la reproducción del día' : 'Reproducir el día'}>
-              {play ? <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2" width="3.5" height="12" rx="1" /><rect x="9.5" y="2" width="3.5" height="12" rx="1" /></svg>
-                : <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l10-5.5z" /></svg>}
-            </button>
-          </div>
-
-          {dia ? (
-            <Linea24
-              dia={dia} idx={idx} linea={linea}
-              onIdx={(v) => { arrastra.current = true; setIdx(v); }}
-              onSuelta={() => { arrastra.current = false; }}
-            />
-          ) : <div className="l24 cargando" aria-busy="true" />}
-
-          {dia && reg && comp && (
-            <div className="rep-pie">
-              <p><strong>{dia.titulo}.</strong> Coste del día: optimizador (D) <b className="c-bat">{eur(reg.D)}</b>, regla C* ({comp}) <b>{eur(reg[comp])}</b>, sin batería (B) {eur(reg.B)}.
-                {' '}{reg[comp] - reg.D >= 0 ? `El optimizador ahorra ${eur(reg[comp] - reg.D)} ese día.` : `Ese día el optimizador pierde ${eur(reg.D - reg[comp])} frente a la regla: también se muestran los días malos.`}</p>
-              <p className="nota">{dia.nota} Sin impuestos ni término de potencia. Campeón vigente en Desarrollo: {dia.campeon}.</p>
+        <div className="rep-escena">
+          <Escenario estado={estado} etiquetas={etiquetas} />
+          {dia && L && (
+            <div className="rep-hora" aria-live="off">
+              <span className="rep-hh">{dia.hora_local[i]}</span>
+              <span className="rep-fecha">{diaSemana(dia.dia)}, {fecha(dia.dia)}</span>
+              <span className="rep-precio">Luz a {num(dia.precio_compra_eur_kwh[i], 3)} €/kWh</span>
+              <span className={`rep-quien ${linea === 'D' ? 'q-d' : 'q-c'}`}>{linea === 'D' ? 'Con Marea' : 'Regla simple'}</span>
             </div>
           )}
+          <button className="rep-play" onClick={() => setPlay((p) => !p)} aria-pressed={play} aria-label={play ? 'Pausar la reproducción del día' : 'Reproducir el día'}>
+            {play ? <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2" width="3.5" height="12" rx="1" /><rect x="9.5" y="2" width="3.5" height="12" rx="1" /></svg>
+              : <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l10-5.5z" /></svg>}
+          </button>
         </div>
+        <Leyenda />
+
+        <div className="l24-cab">
+          <h3>Las 24 horas del día en tres franjas</h3>
+          <p>Arriba, el precio de la luz; en medio, lo que producen las placas y lo que consume la nave; abajo, cuánto
+            está llena la batería <Ayuda t="soc" />. La línea vertical es la hora que ves en la nave: arrástrala o usa las flechas del teclado.</p>
+        </div>
+        {dia ? (
+          <Linea24
+            dia={dia} idx={idx} linea={linea}
+            onIdx={(v) => { arrastra.current = true; setIdx(v); }}
+            onSuelta={() => { arrastra.current = false; }}
+          />
+        ) : <div className="l24 cargando" aria-busy="true" />}
+
+        {dia && reg && comp && lectura && (
+          <div className="rep-pie">
+            <Conclusion>
+              <b>{dia.titulo}.</b> La luz es más barata a las {lectura.hMin} ({num(lectura.pMin, 3)} €/kWh) y más cara a las {lectura.hMax} ({num(lectura.pMax, 3)} €/kWh).
+              Con Marea, la batería llega a su máximo ({Math.round(lectura.soc * 100)} %) a las {lectura.hSoc}.
+            </Conclusion>
+            <dl className="costes">
+              <div className="c-d"><dt>Con Marea</dt><dd>{eur(reg.D)}</dd></div>
+              <div><dt>Regla simple</dt><dd>{eur(reg[comp])}</dd></div>
+              <div><dt>Sin batería</dt><dd>{eur(reg.B)}</dd></div>
+              <div className={reg[comp] - reg.D >= 0 ? 'c-ok' : 'c-mal'}>
+                <dt>{reg[comp] - reg.D >= 0 ? 'Ahorro con Marea' : 'Marea pierde'}</dt>
+                <dd>{eur(Math.abs(reg[comp] - reg.D))}</dd>
+              </div>
+            </dl>
+            <p className="nota">Coste de la energía de ese día, sin impuestos ni término de potencia. {reg[comp] - reg.D < 0 ? 'También se muestran los días en que Marea pierde. ' : ''}{dia.nota} Versión del modelo: {dia.campeon}.</p>
+          </div>
+        )}
       </section>
 
       <Resumen />
       <Hoy />
     </>
+  );
+}
+
+/** Las tres ideas que hay que entender en diez segundos. */
+function Claves() {
+  const esc = useDatos<Escalones>('/data/escalones.json').d;
+  const t = esc?.periodos.total;
+  const cs = t ? Math.min(t.coste_eur_dia.C, t.coste_eur_dia.C2) : 0;
+  return (
+    <ol className="claves">
+      <li>
+        <span className="clave-n">1 · Qué es</span>
+        <p className="clave-t">Una nave con placas solares, batería, cámara de frío y 3 furgonetas eléctricas</p>
+        <p className="clave-d">90 kWp <Ayuda t="kwp" /> de placas y 215 kWh de batería <Ayuda t="kw" />. La nave es hipotética; los precios y el tiempo, reales.</p>
+      </li>
+      <li>
+        <span className="clave-n">2 · Qué decide Marea</span>
+        <p className="clave-t">Cuándo cargar y gastar la batería y cuándo mover el frío y la carga de las furgonetas</p>
+        <p className="clave-d">Lo decide a las 14:00 del día anterior, con los precios de mañana ya publicados y la previsión del tiempo.</p>
+      </li>
+      <li className="clave-cifra">
+        <span className="clave-n">3 · Cuánto ahorra</span>
+        {t ? (
+          <>
+            <p className="clave-v">{eur(t.ahorro_D_eur_dia)} <span>al día</span></p>
+            <p className="clave-d">
+              frente a la mejor regla simple de instalador <Ayuda t="regla" />: un {pct((cs - t.coste_eur_dia.D) / cs, 0)} menos
+              en el coste de la energía. Media de {t.dias} días simulados <Ayuda t="desarrollo" />; resultado exploratorio.
+            </p>
+          </>
+        ) : <p className="clave-v cargando-txt">…</p>}
+      </li>
+    </ol>
   );
 }
 
@@ -179,16 +258,19 @@ function Resumen() {
   return (
     <section className="bloque" aria-labelledby="t-res">
       <div className="bloque-cab">
-        <h2 id="t-res">En Desarrollo, el optimizador ahorra {num(t.ahorro_D_eur_dia, 2)} € al día frente a la mejor regla</h2>
-        <p>Media de {t.dias} días (7/3/2024 a 31/12/2025) del cliente simulado. Resultado exploratorio: la evidencia confirmatoria saldrá de una única apertura de la caja y del periodo en vivo.</p>
+        <h2 id="t-res">En {t.dias} días simulados, Marea ahorra {eur(t.ahorro_D_eur_dia)} al día frente a la mejor regla simple</h2>
+        <Lectura>
+          Media del 7/3/2024 al 31/12/2025, el periodo en el que se ha desarrollado el modelo <Ayuda t="desarrollo" />.
+          Es un resultado exploratorio: la prueba de verdad será abrir una vez el año 2026, que nadie ha mirado, y el periodo en vivo desde enero de 2027.
+        </Lectura>
       </div>
       <div className="cifras">
-        <Cifra valor={eur(t.ahorro_D_eur_dia)} pie="ahorro medio por día frente a C* (regla C2)" tono="bat" />
-        <Cifra valor={pct(t.fraccion_D_sobre_E, 0)} pie="del ahorro del oráculo del horizonte (E, referencia, no resultado)" />
-        <Cifra valor={String(lab.n_global)} pie="candidatos evaluados en total (N no reiniciable)" />
-        <Cifra valor={`${lab.aperturas_caja}/1`} pie="aperturas de la caja fuerte (2026)" />
+        <Cifra valor={eur(t.ahorro_D_eur_dia)} pie="ahorro medio por día frente a la regla simple" tono="bat" />
+        <Cifra valor={pct(t.fraccion_D_sobre_E, 0)} pie={<>del ahorro máximo teórico <Ayuda t="oraculo" />, solo como techo de referencia</>} />
+        <Cifra valor={String(lab.n_global)} pie={<>ideas probadas en total, también las que fallaron <Ayuda t="n" /></>} />
+        <Cifra valor={`${lab.aperturas_caja} de 1`} pie={<>veces abierta la «caja fuerte» de 2026 <Ayuda t="caja" /></>} />
       </div>
-      <p className="mas"><Enlace href="/cuanto-aporta">Ver los escalones A → B → C* → D → E</Enlace><Enlace href="/laboratorio">Ver los {lab.n_global} experimentos</Enlace></p>
+      <p className="mas"><Enlace href="/cuanto-aporta">De dónde sale el ahorro, pieza a pieza</Enlace><Enlace href="/laboratorio">Las {lab.n_global} ideas probadas</Enlace><Enlace href="/como-se-evalua">Cómo se evita hacer trampa</Enlace></p>
     </section>
   );
 }
@@ -201,11 +283,16 @@ function Hoy() {
   const ult = [...sellos].reverse().find((s) => s.tipo === 'sello');
   const dia = ult?.dia;
   const delDia = resultados.filter((r) => r.dia === dia);
+  const nombre = (ver: string) => ver === 'C' ? 'Regla por tramos horarios (C)' : ver === 'C2' ? 'Regla con los precios de mañana (C2)' : `Marea, versión ${ver}`;
   return (
     <section className="bloque hoy" aria-labelledby="t-hoy">
       <div className="bloque-cab">
-        <h2 id="t-hoy">Hoy: último plan sellado</h2>
-        {ensayo && <Aviso tono="ensayo"><b>Ensayo.</b> El vivo empieza el 4 de enero de 2027. Hasta entonces este panel usa días de Desarrollo en el formato del vivo; no son resultados en vivo.</Aviso>}
+        <h2 id="t-hoy">El último plan sellado</h2>
+        <Lectura>
+          Cada día, el plan de Marea se «sella» <Ayuda t="sello" /> en GitHub antes de que empiece el día: así no se puede retocar
+          después de ver el resultado. A la izquierda, la ficha del sello; a la derecha, lo que costó el día con cada estrategia.
+        </Lectura>
+        {ensayo && <Aviso tono="ensayo"><b>Ensayo.</b> El vivo empieza el 4 de enero de 2027. Hasta entonces este panel usa días de desarrollo en el formato del vivo; no son resultados en vivo.</Aviso>}
       </div>
       {ult ? (
         <div className="hoy-rej">
@@ -213,17 +300,17 @@ function Hoy() {
             <div><dt>Día planificado</dt><dd>{fecha(ult.dia!)}</dd></div>
             <div><dt>Versión</dt><dd>{ult.version}</dd></div>
             <div><dt>Sellado (UTC)</dt><dd className="mono">{ult.ts_utc.replace('T', ' ').replace('Z', '')}</dd></div>
-            <div><dt>A tiempo</dt><dd>{ult.a_tiempo ? 'Sí, antes del corte' : 'No: se aplicó el respaldo (regla C)'}</dd></div>
-            <div><dt>Hash del plan</dt><dd className="mono" title={ult.plan_sha256}>{hashCorto(ult.plan_sha256)}</dd></div>
+            <div><dt>A tiempo</dt><dd>{ult.a_tiempo ? 'Sí, antes del corte' : 'No: se aplicó la regla de respaldo (C)'}</dd></div>
+            <div><dt>Huella del plan</dt><dd className="mono" title={ult.plan_sha256}>{hashCorto(ult.plan_sha256)}</dd></div>
             <div><dt>Commit</dt><dd className="mono">{ult.commit_version ? <a href={`${REPO}/commit/${ult.commit_version}`}>{ult.commit_version.slice(0, 10)}</a> : ensayo ? 'ensayo' : '—'}</dd></div>
           </dl>
           <div>
-            <h3 className="mini">Qué hizo cada línea ese día</h3>
+            <h3 className="mini">Coste de ese día con cada estrategia</h3>
             <table className="tabla">
-              <thead><tr><th scope="col">Línea</th><th scope="col">Aplicado</th><th scope="col" className="n">Coste</th></tr></thead>
+              <thead><tr><th scope="col">Estrategia</th><th scope="col">Aplicado</th><th scope="col" className="n">Coste</th></tr></thead>
               <tbody>
                 {delDia.map((r) => (
-                  <tr key={r.version}><td>{r.version === 'C' ? 'C (regla TOU)' : r.version === 'C2' ? 'C2 (regla con precios)' : `${r.version} (optimizador)`}</td><td>{r.aplicado}</td><td className="n">{eur(r.coste)}</td></tr>
+                  <tr key={r.version}><td>{nombre(r.version)}</td><td>{r.aplicado}</td><td className="n">{eur(r.coste)}</td></tr>
                 ))}
               </tbody>
             </table>
