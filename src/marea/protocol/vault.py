@@ -36,7 +36,7 @@ from marea.timeutils import iso_utc, now_utc
 
 KEY_FILE = "vault_key.json"
 MIN_PASSPHRASE = 12
-_SCRYPT = {"n": 2**14, "r": 8, "p": 1}
+_SCRYPT = {"n": 2**15, "r": 8, "p": 1}  # ~32 MB por intento: encarece la fuerza bruta
 
 
 # --- Frase de paso -------------------------------------------------------------
@@ -44,7 +44,13 @@ _SCRYPT = {"n": 2**14, "r": 8, "p": 1}
 
 def _scrypt(frase: str, salt: bytes, params: Mapping[str, int]) -> bytes:
     return hashlib.scrypt(
-        frase.encode("utf-8"), salt=salt, n=params["n"], r=params["r"], p=params["p"], dklen=32
+        frase.encode("utf-8"),
+        salt=salt,
+        n=params["n"],
+        r=params["r"],
+        p=params["p"],
+        maxmem=128 * 1024 * 1024,
+        dklen=32,
     )
 
 
