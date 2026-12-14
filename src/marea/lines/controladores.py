@@ -7,6 +7,9 @@ del día D, ya publicados a las 14:00 de D-1 (PROTOCOLO §0.14).
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from datetime import date
+
 import numpy as np
 import pandas as pd
 
@@ -101,30 +104,36 @@ class ReglaC:
 
 class ReglaC2(ReglaC):
     """C con los precios de D: carga de red en los cuartos más baratos del día y descarga
-    (solo la demanda neta) en los más caros. Frío y flota como C."""
+    (solo la demanda neta) en los más caros. Frío y flota como C.
 
-    def __init__(self, banco: Banco) -> None:
+    ``precios(dia)`` da el p_compra (EUR/kWh, índice ts_utc) de los cuartos de ``dia`` tal y
+    como estaba PUBLICADO en la decisión (14:00 de D-1, vista ``as_of``); NaN = no publicado.
+    Nunca se ordena con los precios reales de la ejecución (podrían incluir revisiones).
+    Carga de red solo si ``media(p_descarga) - media(p_carga)/RTE > desgaste`` (por kWh
+    descargado: cada kWh entregado exige 1/RTE kWh comprados).
+    """
+
+    def __init__(self, banco: Banco, *, precios: Callable[[date], pd.Series]) -> None:
         super().__init__(banco)
         r = banco.reglas["regla_C2"]["bateria"]
         self.n_carga = int(r["cuartos_carga_red"])
         self.n_descarga = int(r["cuartos_descarga"])
+        self.precios = precios
         self._dias: dict = {}
 
     def _conjuntos(self, k: int, ent: Entradas) -> tuple[set, set]:
         dia = ent.ts[k].tz_convert(TZ_LOCAL).date()
         if dia not in self._dias:
-            local = ent.ts.tz_convert(TZ_LOCAL)
-            idx = np.flatnonzero(np.asarray(local.date) == dia)
-            p = ent.p_compra[idx]
-            orden = idx[np.argsort(p, kind="stable")]
-            baratos = orden[: self.n_carga]
-            caros = orden[::-1][: self.n_descarga]
-            margen = ent.p_compra[caros].mean() * self.bat.rte - ent.p_compra[baratos].mean()
+            p = self.precios(dia).dropna()
+            if p.empty:
+                self._dias[dia] = (set(), set())
+                return self._dias[dia]
+            orden = p.sort_values(kind="stable")
+            baratos = orden.iloc[: self.n_carga]
+            caros = orden.iloc[::-1].iloc[: self.n_descarga]
+            margen = caros.mean() - baratos.mean() / self.bat.rte
             rentable = margen > self.bat.coste_desgaste_eur_kwh
-            self._dias[dia] = (
-                {ent.ts[i] for i in baratos} if rentable else set(),
-                {ent.ts[i] for i in caros},
-            )
+            self._dias[dia] = (set(baratos.index) if rentable else set(), set(caros.index))
         return self._dias[dia]
 
     def bateria(self, k: int, ent: Entradas, estado: Estado, neto_kw: float) -> float:

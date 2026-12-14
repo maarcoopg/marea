@@ -70,15 +70,27 @@ def decision(dia: date) -> pd.Timestamp:
     return pd.Timestamp(v.year, v.month, v.day, HORA_DECISION, tz=TZ_LOCAL).tz_convert("UTC")
 
 
+def precios_publicados(banco: Banco, fuente: FuenteDatos, dia: date) -> pd.Series:
+    """p_compra de los cuartos de ``dia`` según lo publicado en su decisión (as_of)."""
+    m0, m1 = local_midnight_utc(dia), local_midnight_utc(dia + timedelta(days=1))
+    omie = fuente.vista(decision(dia))["omie"].loc[m0 : m1 - pd.Timedelta("1ns")]
+    idx = pd.DatetimeIndex(omie.index)
+    peaje = banco.tarifa.energia(idx, banco.calendario.periodo(idx))
+    return pd.Series(banco.precios.energia(omie.to_numpy()) + peaje, index=idx)
+
+
 def correr_regla(
     nombre: str, banco: Banco, fuente: FuenteDatos, desde: date, hasta: date
 ) -> ResultadoLinea:
     t0 = time.perf_counter()
     ini, fin = local_midnight_utc(desde), local_midnight_utc(hasta + timedelta(days=1))
     ent = _entradas(banco, fuente.reales(ini, fin), sin_fv=nombre == "A")
-    ctrl = {"A": ControlPorDefecto, "B": ControlPorDefecto, "C": ReglaC, "C2": ReglaC2}[nombre]
+    if nombre == "C2":
+        ctrl = ReglaC2(banco, precios=lambda dia: precios_publicados(banco, fuente, dia))
+    else:
+        ctrl = {"A": ControlPorDefecto, "B": ControlPorDefecto, "C": ReglaC}[nombre](banco)
     ses = fuente.sesiones_reales()
-    res = Simulador(banco).ejecutar(ent, ses, estado_inicial(banco, ses, ini), ctrl(banco))
+    res = Simulador(banco).ejecutar(ent, ses, estado_inicial(banco, ses, ini), ctrl)
     coste, dias = liquidar(res.registros, res.estado, banco)
     return ResultadoLinea(
         nombre,

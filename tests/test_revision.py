@@ -6,6 +6,7 @@ import dataclasses
 from datetime import date
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from marea.banco import load_banco
@@ -59,3 +60,48 @@ def test_4_compensacion_nunca_negativa(solo_bateria):
     assert dias["energia"].sum() < 0 and dias["exc_bruto"].sum() > 0
     assert coste.excedentes == pytest.approx(0.0)
     assert (dias["excedentes"] >= 0).all()
+
+
+def test_6_c2_criterio_de_desgaste(solo_bateria):
+    from marea.lines.controladores import ReglaC2
+
+    ent = _ent(solo_bateria, date(2024, 4, 10), omie=0.05, base=10.0)
+    p = np.full(ent.n, 0.08)
+    p[:7] = 0.05  # los 7 más baratos
+    p[60:76] = 0.125  # los 16 más caros
+    serie = pd.Series(p, index=ent.ts)
+    c2 = ReglaC2(solo_bateria, precios=lambda dia: serie)
+    carga, descarga = c2._conjuntos(0, ent)
+    # p_descarga - p_carga/RTE = 0,125 - 0,05/0,88 = 0,068 > 0,06 -> carga de red.
+    # (El criterio anterior, p_descarga*RTE - p_carga = 0,060, no cargaba.)
+    assert len(carga) == 7 and len(descarga) == 16
+    p[60:76] = 0.11  # 0,11 - 0,0568 = 0,053 < 0,06 -> no compensa
+    c2 = ReglaC2(solo_bateria, precios=lambda dia: pd.Series(p, index=ent.ts))
+    assert c2._conjuntos(0, ent)[0] == set()
+
+
+def test_5_c2_ordena_con_lo_publicado_en_tau():
+    from marea.backtest.datos import FuenteDatos
+    from marea.data.loader import DataLoader, MemoryBackend
+    from marea.lines.lineas import correr_regla
+    from marea.timeutils import local_midnight_utc
+    from tests import sintetico
+
+    banco = load_banco("mixto")
+    base = sintetico.frames("2024-03-15", "2024-04-25")
+    revisado = {k: v.copy() for k, v in base.items()}
+    omie = revisado[sintetico.SERIES["precio"]]
+    dia = omie["ts_utc"].dt.tz_convert("Europe/Madrid").dt.date == date(2024, 4, 10)
+    rev = omie[dia].copy()
+    rev["precio_es"] = 300.0 - rev["precio_es"]  # orden invertido, publicado DESPUÉS de D
+    rev["available_at"] = pd.Timestamp("2024-04-12", tz="UTC")
+    revisado[sintetico.SERIES["precio"]] = pd.concat([omie, rev], ignore_index=True)
+
+    def bateria(frames):
+        loader = DataLoader(MemoryBackend(frames), cache=True)
+        ini, fin = local_midnight_utc(date(2024, 4, 9)), local_midnight_utc(date(2024, 4, 11))
+        f = FuenteDatos(banco, loader, inicio=ini, fin=fin, series=sintetico.SERIES)
+        r = correr_regla("C2", banco, f, date(2024, 4, 9), date(2024, 4, 10))
+        return r.registros[["carga_kw", "descarga_kw"]].to_numpy()
+
+    assert np.allclose(bateria(base), bateria(revisado))
