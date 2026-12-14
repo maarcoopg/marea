@@ -58,6 +58,16 @@ def file_at_head(repo: Path, relpath: str) -> str | None:
     return proc.stdout if proc.returncode == 0 else None
 
 
+def file_bytes_at(repo: Path, commit: str, relpath: str) -> bytes | None:
+    """Contenido exacto (bytes del blob) de ``relpath`` en ``commit``; None si no existe."""
+    proc = subprocess.run(
+        ["git", "-C", str(repo), "show", f"{commit}:{relpath}"],
+        capture_output=True,
+        check=False,
+    )
+    return proc.stdout if proc.returncode == 0 else None
+
+
 def on_remote(repo: Path, commit: str) -> bool:
     """¿Algún rastreo remoto contiene ``commit``? (ancla externa tras el push)."""
     proc = _git(repo, "branch", "-r", "--contains", commit, check=False)

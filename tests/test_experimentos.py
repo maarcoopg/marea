@@ -3,17 +3,28 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
 
+from marea.backtest.datos import FuenteDatos
 from marea.banco import load_banco
 from marea.data.loader import DataLoader, MemoryBackend
 from marea.errors import ProtocolError
-from marea.protocol.experimentos import campeon, correr_experimento, entradas, promover
+from marea.protocol import huella
+from marea.protocol.experimentos import (
+    analisis_oraculo,
+    campeon,
+    correr_experimento,
+    entradas,
+    lineas_fijas,
+    promover,
+    verificar_experimento,
+)
 from marea.protocol.registry import Registry
 from marea.protocol.stats import ParametrosPromocion
+from marea.timeutils import local_midnight_utc
 from tests import sintetico
 from tests.conftest import commit_all
 from tests.test_forecast import PUNTOS, meteo_prevista
@@ -95,3 +106,76 @@ def test_no_corre_si_el_codigo_cambio(repo: Path, loader, zones):
         correr_experimento(
             e, cfg, registry=reg, zones=zones, loader=loader, informes=None, series=sintetico.SERIES
         )
+
+
+def test_config_debe_coincidir_byte_a_byte_con_el_commit_registrado(repo: Path, loader, zones):
+    reg = Registry(repo / "registry", repo=repo)
+    (repo / "registry").mkdir()
+    cfg = _cfg(repo / "registry", "E0", {"fv": {"tipo": "persistencia"}})
+    commit_all(repo, "config dentro de registry/")
+    e = reg.new_experiment("E0: trivial")["datos"]["id"]
+    commit_all(repo, "registro")
+    cfg.write_bytes(cfg.read_bytes() + b"\n")  # cambio que antes quedaba excluido
+    commit_all(repo, "retoque de la configuración")
+    with pytest.raises(ProtocolError, match="byte a byte"):
+        correr_experimento(
+            e, cfg, registry=reg, zones=zones, loader=loader, informes=None, series=sintetico.SERIES
+        )
+
+
+def test_cache_de_lineas_fijas_con_huella_y_verificada(tmp_path, loader, zones, monkeypatch):
+    banco = load_banco("mixto")
+    ini, fin = local_midnight_utc(DESDE), local_midnight_utc(HASTA + timedelta(days=1))
+    fuente = FuenteDatos(banco, loader, inicio=ini, fin=fin, series=sintetico.SERIES)
+    kw = {"carpeta": tmp_path, "zonas_sha": "z"}
+    dias, info = lineas_fijas(banco, fuente, DESDE, HASTA, **kw)
+    assert set(info["huella"]) >= {"codigo_sha256", "datos_sha256", "entorno_sha256"}
+    (clave,) = [p.name for p in tmp_path.iterdir()]
+    dias2, _ = lineas_fijas(banco, fuente, DESDE, HASTA, **kw)  # de la caché
+    assert dias2.equals(dias)
+    # Otro código -> otra clave (no reutiliza la caché vieja).
+    monkeypatch.setattr(huella, "hash_codigo", lambda rutas: "otro")
+    lineas_fijas(banco, fuente, DESDE, HASTA, **kw)
+    assert len(list(tmp_path.iterdir())) == 2
+    monkeypatch.undo()
+    # Parquet alterado -> error.
+    dias.assign(A=dias["A"] + 1).to_parquet(tmp_path / clave / "dias.parquet", index=False)
+    with pytest.raises(ProtocolError, match="alterado"):
+        lineas_fijas(banco, fuente, DESDE, HASTA, **kw)
+
+
+def test_verificacion_y_analisis_no_cuentan_en_n(tmp_path, loader, zones):
+    reg = Registry(tmp_path / "registry", repo=tmp_path)
+    kw = {
+        "registry": reg,
+        "zones": zones,
+        "loader": loader,
+        "banco": load_banco("mixto"),
+        "desde": DESDE,
+        "hasta": HASTA,
+        "informes": tmp_path / "reports",
+        "comprobar_git": False,
+        "series": sintetico.SERIES,
+    }
+    cfg = _cfg(tmp_path, "E1", {"fv": {"tipo": "meteo_pvlib"}, "t_ext": {"tipo": "meteo"}})
+    e = reg.new_experiment("E1: FV meteo")["datos"]["id"]
+    r = correr_experimento(e, cfg, **kw)["resumen"]
+    assert (
+        r["datos"]["manifiesto_sha256"]
+        and "meteo_prev__ecmwf_ifs025__zaragoza" in (r["datos"]["series"])
+    )
+    assert "MAREA_DATOS" in r["datos"] and r["entorno"]["python"]
+    man = json.loads((tmp_path / r["informe"] / "datos_manifiesto.json").read_text("utf-8"))
+    assert man["sha256"] == r["datos"]["manifiesto_sha256"]
+
+    v = verificar_experimento(e, cfg, raiz=tmp_path, **kw)["verificacion"]
+    assert v["coincide"] and v["max_dif_eur_dia"]["D"] <= 1e-6
+    assert v["datos_manifiesto_sha256"] == r["datos"]["manifiesto_sha256"]
+
+    a = analisis_oraculo("oraculos", cfg, "fv", **kw)
+    assert a["analisis"]["nivel1"]["fv_d_nmae"] == 0.0
+    with pytest.raises(ProtocolError):
+        analisis_oraculo("oraculos", cfg, "nube", **kw)
+    assert reg.n_global() == 1
+    tabla = (tmp_path / "registry" / "LEADERBOARD.md").read_text(encoding="utf-8")
+    assert "## Verificaciones" in tabla and "## Análisis de diagnóstico" in tabla

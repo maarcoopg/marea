@@ -149,6 +149,62 @@ def exp_run(
     typer.echo(f"Tiempos: {r['segundos']}. Informe: {r.get('informe')}")
 
 
+@exp_app.command("verify")
+def exp_verify(
+    ctx: typer.Context,
+    exp_id: Annotated[str, typer.Argument(help="ID del experimento ya puntuado.")],
+    config: Annotated[Path, typer.Option(help="YAML con el que se registró (mismos bytes).")],
+) -> None:
+    """Re-ejecuta un experimento con el código actual y compara (no cuenta en N)."""
+    from marea.protocol.experimentos import verificar_experimento
+
+    try:
+        out = verificar_experimento(
+            exp_id,
+            config.resolve(),
+            registry=ctx.obj.registry,
+            raiz=ctx.obj.raiz,
+            zones_path=ctx.obj.zonas,
+            informes=ctx.obj.raiz / "reports",
+        )
+    except ProtocolError as exc:
+        raise _fail(exc) from exc
+    v = out["verificacion"]
+    typer.echo(f"{exp_id}: {'coincide' if v['coincide'] else 'NO coincide'}")
+    typer.echo(f"  máx. dif. EUR/día por línea: {v.get('max_dif_eur_dia')}")
+    typer.echo(f"  ahorro D EUR/día (registrado, ahora): {v['ahorro_D_eur_dia']}")
+
+
+@exp_app.command("analisis")
+def exp_analisis(
+    ctx: typer.Context,
+    nombre: Annotated[str, typer.Argument(help="Nombre del análisis (carpeta del informe).")],
+    config: Annotated[Path, typer.Option(help="YAML de previsores (confirmado en git).")],
+    variante: Annotated[str, typer.Option(help="Oráculo parcial: fv, precio, consumo, series.")],
+) -> None:
+    """Diagnóstico con un oráculo parcial (no es candidato ni cuenta en N)."""
+    from marea.protocol.experimentos import analisis_oraculo
+
+    try:
+        out = analisis_oraculo(
+            nombre,
+            config.resolve(),
+            variante,
+            registry=ctx.obj.registry,
+            zones_path=ctx.obj.zonas,
+            informes=ctx.obj.raiz / "reports",
+        )
+    except ProtocolError as exc:
+        raise _fail(exc) from exc
+    n2 = out["analisis"]["nivel2"]
+    for per in ("dev_a", "dev_b", "total"):
+        m = n2[per]
+        typer.echo(
+            f"{per}: ahorro {m['ahorro_D_eur_dia']} EUR/día, fracción vs E "
+            f"{m['fraccion_D_sobre_E']}"
+        )
+
+
 @exp_app.command("promote")
 def exp_promote(
     ctx: typer.Context,
@@ -168,7 +224,7 @@ def exp_promote(
         typer.echo(
             f"  mejora media {d['media_eur_dia']:.3f} EUR/día (A {d['media_dev_a']:.3f}, "
             f"B {d['media_dev_b']:.3f}); IC95 inf {d['limite_inferior']}; "
-            f"umbral {d['umbral_eur_dia']:.3f}; SPA p={d['spa_descriptivo']['p_valor']:.3f}"
+            f"umbral {d['umbral_eur_dia']:.3f}; SPA {d['spa_descriptivo']['p_texto']}"
         )
 
 
