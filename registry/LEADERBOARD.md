@@ -22,17 +22,21 @@ Generado por `marea` a partir de `registry/experiments.jsonl`. No editar a mano.
 - Campeón vigente: **EXP-0002**
 - Ahorro = coste(C*) - coste(D), C* = la mejor de C y C2 en cada periodo; EUR sin impuestos ni término de potencia. Fracción = ahorro(D) / ahorro(E) (E = oráculo del horizonte, no es un techo global).
 
-| ID | Nombre | Ahorro Dev-A EUR/día | Ahorro Dev-B EUR/día | Ahorro total EUR | Fracción vs E | MAE precio D+1 EUR/MWh | nMAE FV | Sesgo FV | nMAE consumo | Promoción |
-|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| EXP-0001 | E0 | 5.92 | 6.83 | 4271 | 63.0% | 19.5 | 0.254 | +0.007 | 0.183 | sí (inicial) |
-| EXP-0002 | E1 | 7.52 | 8.68 | 5422 | 79.9% | 19.5 | 0.120 | -0.005 | 0.183 | sí |
-| EXP-0003 | E2 | 7.61 | 8.72 | 5466 | 80.6% | 19.5 | 0.120 | -0.005 | 0.157 | no: efecto 0.066 EUR/día <= mínimo 0.500 |
-| EXP-0004 | E3 | 7.87 | 8.88 | 5604 | 82.6% | 17.6 | 0.120 | -0.005 | 0.157 | no: efecto 0.274 EUR/día <= mínimo 0.500 |
-| EXP-0005 | E4 | 7.83 | 8.84 | 5575 | 82.2% | 17.6 | 0.127 | +0.008 | 0.157 | no: efecto 0.231 EUR/día <= mínimo 0.500 |
-| EXP-0006 | E5 | 7.85 | 8.86 | 5592 | 82.4% | 17.6 | 0.127 | +0.008 | 0.132 | no: efecto 0.256 EUR/día <= mínimo 0.500 |
-| EXP-0007 | E6 | 7.83 | 8.79 | 5560 | 82.0% | 17.6 | 0.127 | +0.008 | 0.157 | no: efecto 0.209 EUR/día <= mínimo 0.500 |
+| ID | Nombre | Ahorro Dev-A EUR/día | Ahorro Dev-B EUR/día | Ahorro total EUR | Fracción vs E | MAE precio D+1 EUR/MWh | nMAE FV | Sesgo FV | nMAE consumo | Regla | Promoción |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|
+| EXP-0001 | E0 | 5.92 | 6.83 | 4271 | 63.0% | 19.5 | 0.254 | +0.007 | 0.183 | v1 | sí (inicial) |
+| EXP-0002 | E1 | 7.52 | 8.68 | 5422 | 79.9% | 19.5 | 0.120 | -0.005 | 0.183 | v1 | sí |
+| EXP-0003 | E2 | 7.61 | 8.72 | 5466 | 80.6% | 19.5 | 0.120 | -0.005 | 0.157 | v1 | no: efecto 0.066 EUR/día <= mínimo 0.500 |
+| EXP-0004 | E3 | 7.87 | 8.88 | 5604 | 82.6% | 17.6 | 0.120 | -0.005 | 0.157 | v1 | no: efecto 0.274 EUR/día <= mínimo 0.500 |
+| EXP-0005 | E4 | 7.83 | 8.84 | 5575 | 82.2% | 17.6 | 0.127 | +0.008 | 0.157 | v1 | no: efecto 0.231 EUR/día <= mínimo 0.500 |
+| EXP-0006 | E5 | 7.85 | 8.86 | 5592 | 82.4% | 17.6 | 0.127 | +0.008 | 0.132 | v1 | no: efecto 0.256 EUR/día <= mínimo 0.500 |
+| EXP-0007 | E6 | 7.83 | 8.79 | 5560 | 82.0% | 17.6 | 0.127 | +0.008 | 0.157 | v1 | no: efecto 0.209 EUR/día <= mínimo 0.500 |
 
 SPA de Hansen (descriptivo, no es puerta) en la última promoción: p < 1/2000 (0/2000 excedencias), con 6 candidatos frente al campeón.
+
+**Cambios de la regla de promoción** (cada candidato se evalúa con la versión vigente cuando se registró; los veredictos anteriores no cambian):
+
+- 2026-12-14T18:19:41Z: regla v1 -> **v2** (efecto mínimo: max(1% del ahorro del campeón, 0.0 EUR/día)), aprobada por Marco (opción 'Bajarlo al 1 % registrado', 15/12/2026, vía P.A.D.Y.); desde EXP-0008. Motivo: El diagnóstico de oráculos parciales (oraculos-E1) mostró que una sola mejora de previsión libera como mucho ~0,7 EUR/día (precio D+1 perfecto +0,68; FV +0,41; consumo +0,23), así que el suelo de 0,5 EUR/día era casi inalcanzable. Efecto mínimo = 1 % del ahorro del campeón frente a C*, sin suelo; el resto de la regla (bootstrap 7/14, Dev-A y Dev-B, guarda FV) no cambia.
 
 ## Verificaciones (re-ejecución con el código actual; no cuentan en N)
 
