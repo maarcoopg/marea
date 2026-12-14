@@ -1,0 +1,63 @@
+# banco-v1 · Clientes HIPOTÉTICOS y SIMULADOS (decirlo siempre). Propuesta del experto (15/12/2026).
+# [V] verificado en fuente primaria; [S] supuesto de orden de magnitud (con rango en sensibilidades).
+version: banco-v1
+comunes:
+  ubicacion: {provincia: Zaragoza, lat: 41.65, lon: -0.88, altitud_m: 200}
+  fv:
+    kwp: 90                     # <= 100 kW: compensación simplificada (RD 244/2019 art. 4.2.a)
+    inversor_kw: 80
+    inclinacion: 15
+    azimut: 180                 # convención pvlib: 180 = sur
+    perdidas: 0.14              # [S] defecto PVGIS
+    coef_temp: -0.0035
+  limite_vertido_kw: 60         # [S] sensibilidad 0 / 60 / 80
+  bateria:                      # Huawei LUNA2000-215-2S10 + PCS2000-108K, acoplada en AC
+    capacidad_kwh: 215          # [V]
+    potencia_kw: 108            # [V] AC, sin carga y descarga simultáneas
+    soc_min: 0.10               # [S] ventana conservadora
+    soc_max: 0.90
+    soc_inicial: 0.50
+    rte: 0.88                   # [S] AC-AC; reparto eta_c = eta_d = raiz(0,88); auxiliares incluidos
+    coste_desgaste_eur_kwh: 0.06  # [S] por kWh AC descargado
+  carga_base:
+    # Generador de la Fase 1 (perfiles KIT + GoiEner, semillas por rol): serie consumo_base_dev
+    # en "por unidad" de la media anual, escalada a la media en kW. ~55 MWh/año.
+    serie: consumo_base_dev
+    media_kw: 6.3
+  frio:                         # cámara positiva ~4.000 m3 [S]
+    consigna_c: 2.0
+    limites_c: [0.5, 3.5]       # duros
+    capacidad_termica_kwh_k: 40  # [S] la incertidumbre mayor del banco; sensibilidad 20 / 40 / 80
+    ua_kw_k: 0.8
+    carga_interna_kw: 12        # siempre (ventiladores, luz, desescarche)
+    carga_interna_laborable_kw: 8  # adicional en laborables 07-19 h (puertas, entrada de producto)
+    horas_laborables: [7, 19]
+    compresor_kw: 25            # eléctrico, modulación continua 0..máx (relajación)
+    cop: {factor_carnot: 0.40, t_evap_c: -8.0, t_cond_min_c: 25.0, salto_cond_k: 10.0}
+    modelo: "C·dT/dt = Q_int + UA·(T_ext − T) − COP·P ; Euler explícito con paso de 15 min"
+  flota:
+    n_furgonetas: 3
+    bateria_kwh: 60
+    cargador_kw: 11             # V1G, uno por furgoneta
+    rendimiento: 0.92           # AC -> batería del vehículo
+    llegada_h: {media: 17.75, sd: 0.75, min: 16.5, max: 19.5}  # laborables (L-V no festivos)
+    salida_h: {media: 6.75, sd: 0.5, min: 6.0, max: 8.0}       # siguiente laborable
+    energia_kwh: {media: 32, sd: 7, min: 15, max: 48}           # lado batería, por furgoneta y día
+    obligacion: "energía requerida entregada antes de la salida; si el plan se queda corto, carga forzada a potencia máxima"
+clientes:
+  mixto:
+    descripcion: "nave con cámara de frío y flota de 3 furgonetas eléctricas (cliente principal)"
+    potencias_contratadas_kw: [70, 70, 75, 75, 80, 100]
+    frio: true
+    flota: true
+  solo_frio:
+    descripcion: "nave con cámara de frío, sin flota"
+    potencias_contratadas_kw: [50, 50, 55, 55, 60, 80]
+    frio: true
+    flota: false
+  solo_flota:
+    descripcion: "nave con flota, sin cámara; FV a escala del consumo"
+    potencias_contratadas_kw: [55, 55, 55, 55, 60, 80]
+    frio: false
+    flota: true
+    fv: {kwp: 60, inversor_kw: 50}

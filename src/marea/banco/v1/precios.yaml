@@ -1,0 +1,23 @@
+# banco-v1 · Precio de compra, excedentes y métrica. Propuesta del experto (15/12/2026).
+# p_energia(t) = (OMIE(t) + ajustes) * (1 + coef_perdidas) + margen      [EUR/kWh]
+# p_compra(t)  = p_energia(t) + peaje_cargo_energia[periodo(t), vigencia]
+# p_exc(t)     = max(OMIE(t) - delta, 0)
+# Tope mensual (mes natural local, sin remanente): sum(p_exc*E_exc) <= sum(p_energia*E_red)
+#   (sin peajes ni cargos en el tope; RD 244/2019 art. 14).
+version: banco-v1
+compra:
+  margen_eur_kwh: 0.010         # [S] rango 0,004-0,020
+  ajustes_eur_kwh: 0.012        # [S] servicios de ajuste + capacidad + desvíos; rango 0,005-0,025
+  coef_perdidas: 0.0            # [S] base 0 (coeficientes oficiales no localizados); sensibilidad 0,08
+excedentes:
+  delta_eur_kwh: 0.010          # [S] rango 0-0,025
+  suelo_cero: true
+  tope_mensual: true
+metrica:
+  que_se_mide: "factura VARIABLE de energía sin términos de potencia: energía + peajes/cargos - compensación + desgaste +- liquidación final"
+  impuestos: "SIN IVA ni impuesto eléctrico (EUR sin impuestos)"
+  termino_potencia: "fijo e igual en todas las líneas; se informa aparte y no se optimiza"
+  se_publica_tambien: "coste sin desgaste"
+escenarios:
+  base: {}
+  rd1063: {carga_bateria_sin_peajes: true, nota: "hipotético, regulación pendiente (RD 1063/2026 DA 3ª)"}

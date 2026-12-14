@@ -1,0 +1,26 @@
+# banco-v1 · Controles sin optimizador: por defecto (líneas A y B), regla C y regla C2.
+version: banco-v1
+por_defecto:                    # lo que haría la instalación sin gestión
+  frio: {consigna_c: 2.0, histeresis_c: 0.5}        # termostato todo/nada a potencia máxima
+  flota: "carga a potencia máxima al llegar hasta cumplir la energía"
+regla_C:                        # inversor en modo TOU + temporizadores (instalador); sin precios ni previsión
+  bateria:
+    fv: "FV -> consumo propio -> carga la batería con el excedente (hasta soc_max) -> vertido"
+    descarga_horas: [18, 23]    # cubre solo la demanda neta (nunca exporta), todos los días
+    carga_red_horas: [0, 8]     # solo días laborables
+    soc_objetivo_carga_red: {alta: 0.90, media_alta: 0.90, media: 0.60, baja: 0.40}
+  frio:
+    histeresis_c: 0.5
+    consigna_p6_c: 1.0          # night setback en P6
+    consigna_punta_c: 3.0       # 18-22 h laborables
+    punta_horas: [18, 22]
+    consigna_resto_c: 2.0
+  flota: {inicio_h: 0}          # carga a potencia máxima desde las 00:00 hasta cumplir
+regla_C2:                       # C con los precios de D ya publicados (PROTOCOLO §0.14); sin previsión
+  bateria:
+    fv: "igual que C"
+    cuartos_carga_red: 7        # los 7 cuartos más baratos de D (~172 kWh útiles / (108 kW * 0,25 h * 0,938))
+    cuartos_descarga: 16        # los 16 cuartos más caros de D (descarga solo la demanda neta)
+    condicion: "carga de red solo si media(p_descarga)*rte - media(p_carga) > coste_desgaste"
+  frio: "igual que C"
+  flota: "igual que C"

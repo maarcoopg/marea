@@ -1,0 +1,24 @@
+# banco-v1 · Calendario de periodos 3.0TD (península).
+# Fuente: Circular 3/2020 CNMC art. 7 (BOE-A-2020-1066). Propuesta del experto (14/12/2026).
+# Horas en hora oficial peninsular (Europe/Madrid), intervalos [inicio, fin) en horas.
+# Días de 23/25 h: el cambio ocurre entre las 02:00 y las 03:00, siempre dentro de P6.
+version: banco-v1
+zona_horaria: Europe/Madrid
+temporadas:
+  alta: [1, 2, 7, 12]
+  media_alta: [3, 11]
+  media: [6, 8, 9]
+  baja: [4, 5, 10]
+tipo_laborable_por_temporada: {alta: A, media_alta: B, media: B1, baja: C}
+# Laborables = lunes a viernes no festivos. Tipo D (sábados, domingos, festivos): P6 las 24 h.
+horas_laborables:
+  A: {P1: [[9, 14], [18, 22]], P2: [[8, 9], [14, 18], [22, 24]], P6: [[0, 8]]}
+  B: {P2: [[9, 14], [18, 22]], P3: [[8, 9], [14, 18], [22, 24]], P6: [[0, 8]]}
+  B1: {P3: [[9, 14], [18, 22]], P4: [[8, 9], [14, 18], [22, 24]], P6: [[0, 8]]}
+  C: {P4: [[9, 14], [18, 22]], P5: [[8, 9], [14, 18], [22, 24]], P6: [[0, 8]]}
+# Festivos nacionales de fecha fija (art. 7.2.b) más el 6 de enero (mención expresa).
+# Viernes Santo NO (fecha móvil); autonómicos y locales NO. Mismas fechas cada año.
+festivos_nacionales_fijos: ["01-01", "01-06", "05-01", "08-15", "10-12", "11-01", "12-06", "12-08", "12-25"]
+limitaciones:
+  - "Tabla horaria leída del texto BOE aplanado + lógica de partición (P1 tipo A = 9-14 y 18-22); no vista en PDF."
+  - "Interpretación de festivos por fecha fija no confirmada con FAQ de CNMC (efecto ~1 día/año)."

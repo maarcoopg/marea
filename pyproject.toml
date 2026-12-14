@@ -19,6 +19,8 @@ dependencies = [
     "pvlib>=0.11",
     "holidays>=0.50",
     "zstandard>=0.22",
+    "pyomo>=6.7",
+    "highspy>=1.7",
 ]
 
 [project.optional-dependencies]
@@ -35,6 +37,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "marea.protocol" = ["zones.yaml", "zones.lock"]
+"marea.banco" = ["v1/*.yaml", "v1/banco.lock"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

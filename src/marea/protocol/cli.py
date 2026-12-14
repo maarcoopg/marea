@@ -8,6 +8,8 @@ from typing import Annotated
 
 import typer
 
+from marea.backtest.cli import app as backtest_app
+from marea.banco.cli import app as banco_app
 from marea.config import PROJECT_ROOT, REGISTRY_DIRNAME
 from marea.data.cli import app as data_app
 from marea.errors import ProtocolError
@@ -26,6 +28,8 @@ app.add_typer(registry_app, name="registry")
 app.add_typer(vault_app, name="vault")
 app.add_typer(prov_app, name="provenance")
 app.add_typer(data_app, name="data")
+app.add_typer(banco_app, name="banco")
+app.add_typer(backtest_app, name="backtest")
 
 
 @dataclass
