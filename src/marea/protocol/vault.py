@@ -17,7 +17,15 @@ Solo ``apertura_resultado`` consume la apertura. Si la evaluación falla por un 
 SIN producir informe, se registra ``apertura_fallida`` solo con el tipo de excepción y su
 ubicación (nunca el mensaje: podría llevar valores), no se muestra nada más y la MISMA
 solicitud (mismo candidato, commit, árbol, evaluador y hash del evaluador) puede
-reintentarse. Cada intento queda en ``vault_log.jsonl``.
+reintentarse. Cada intento queda en ``vault_log.jsonl``. La solicitud fija además las
+``huellas`` del evaluador (árbol del candidato, manifiesto de entradas, semilla secreta con
+sal, perfil y ``requirements.lock``): un reintento con huellas distintas no se ejecuta.
+
+Nada se escribe en disco antes de consumir la apertura: el evaluador devuelve el informe (y
+sus archivos) en memoria, ``apertura_resultado`` se añade al log con el informe completo (la
+fuente de verdad) y solo DESPUÉS se publican los archivos. Si esa escritura falla, ``marea
+vault recuperar`` los regenera (restauración o re-ejecución determinista con el mismo
+sha256) sin contar como apertura.
 
 La frase de paso no se guarda: solo su hash scrypt con sal en ``vault_key.json``.
 """
@@ -142,6 +150,28 @@ PRECOMPROBACIONES: dict[str, Precomprobacion] = {
 }
 
 
+#: Huellas que fija la solicitud y que reintentos y recuperación deben repetir. Reciben la
+#: sal de la semilla de la solicitud (``None`` al solicitar: se genera una nueva).
+Huellas = Callable[["VaultContext", str, "str | None"], Mapping]
+HUELLAS: dict[str, Huellas] = {
+    caja.NOMBRE: lambda vctx, etiqueta, sal: caja.huellas_apertura(vctx, etiqueta, sal),
+}
+
+
+def comprobar_huellas(ctx: VaultContext, datos: Mapping) -> None:
+    """Las huellas actuales deben ser las de la solicitud (sin mostrar cuál difiere de valor)."""
+    fn = HUELLAS.get(datos["evaluador"])
+    if fn is None:
+        return
+    fijadas = datos.get("huellas")
+    if fijadas is None:
+        raise ProtocolError("La solicitud no fijó las huellas del evaluador")
+    actuales = dict(fn(ctx, datos["candidato"], fijadas["semilla"]["sal"]))
+    distintas = sorted(k for k in fijadas if canonical(fijadas[k]) != canonical(actuales.get(k)))
+    if distintas:
+        raise ProtocolError("Las entradas han cambiado desde la solicitud: " + ", ".join(distintas))
+
+
 def huella_evaluador(nombre: str) -> str:
     """SHA-256 del código del evaluador (su módulo y los archivos que declare)."""
     fn = EVALUADORES[nombre]
@@ -182,12 +212,13 @@ class VaultContext:
 
 
 def pending_request(registry: Registry) -> dict | None:
-    """Última solicitud sin ``apertura_resultado`` (los intentos fallidos no la cierran)."""
+    """Última solicitud sin ``apertura_resultado`` ni ``solicitud_cancelada`` (los intentos
+    fallidos no la cierran)."""
     pending = None
     for entry in registry.vault_log.entries():
         if entry["tipo"] == "apertura_solicitada":
             pending = entry
-        elif entry["tipo"] == "apertura_resultado":
+        elif entry["tipo"] in ("apertura_resultado", "solicitud_cancelada"):
             pending = None
     return pending
 
@@ -197,6 +228,56 @@ def intentos(registry: Registry, solicitud: str) -> int:
         e["tipo"] == "apertura_iniciada" and e["datos"].get("solicitud") == solicitud
         for e in registry.vault_log.entries()
     )
+
+
+def cancel_request(ctx: VaultContext, *, motivo: str, now: pd.Timestamp | None = None) -> dict:
+    """Cancela la solicitud pendiente (sin ``apertura_resultado``) y libera la reserva.
+
+    No consume la apertura: ningún intento fallido expone cifras de la caja (solo tipo y
+    ubicación del error). Registra ``solicitud_cancelada`` con el motivo y los intentos.
+    """
+    reg = ctx.registry
+    if not motivo.strip():
+        raise ProtocolError("El motivo de la cancelación es obligatorio")
+    with reg.vault_log.bloqueo():
+        reg.require_valid()
+        request = pending_request(reg)
+        if request is None:
+            raise ProtocolError("No hay ninguna solicitud pendiente que cancelar")
+        entries = reg.vault_log.entries()
+        iniciadas = {
+            e["hash"]: e["datos"]["intento"]
+            for e in entries
+            if e["tipo"] == "apertura_iniciada" and e["datos"].get("solicitud") == request["hash"]
+        }
+        fallos = {
+            e["datos"]["intento"]: e
+            for e in entries
+            if e["tipo"] == "apertura_fallida" and e["datos"].get("solicitud") == request["hash"]
+        }
+        lista = []
+        for h, n in iniciadas.items():
+            f = fallos.get(n)
+            lista.append(
+                {
+                    "intento": n,
+                    "iniciada": h,
+                    "fallida": f["hash"] if f else None,
+                    "error_tipo": f["datos"]["error_tipo"] if f else None,
+                }
+            )
+        entry = reg.vault_log.append(
+            "solicitud_cancelada",
+            {
+                "solicitud": request["hash"],
+                "candidato": request["datos"]["candidato"],
+                "motivo": motivo.strip(),
+                "intentos": lista,
+            },
+            now=now,
+        )
+    reg.write_leaderboard()
+    return entry
 
 
 def request_opening(
@@ -239,6 +320,8 @@ def request_opening(
         raise ProtocolError("El árbol git tiene cambios sin confirmar")
     pre = PRECOMPROBACIONES.get(evaluador)
     precomprobacion = dict(pre(ctx, candidato)) if pre is not None else None
+    fn_huellas = HUELLAS.get(evaluador)
+    huellas = dict(fn_huellas(ctx, candidato, None)) if fn_huellas is not None else None
     datos = {
         "numero": reg.vault_openings() + 1,
         "presupuesto": VAULT_BUDGET,
@@ -254,6 +337,8 @@ def request_opening(
     }
     if precomprobacion is not None:
         datos["precomprobacion"] = precomprobacion
+    if huellas is not None:
+        datos["huellas"] = huellas
     entry = reg.vault_log.append("apertura_solicitada", datos, now=now)
     reg.write_leaderboard()
     return entry
@@ -297,6 +382,7 @@ def execute_opening(
 
     if huella_evaluador(datos["evaluador"]) != datos["evaluador_sha256"]:
         raise ProtocolError("El código del evaluador ha cambiado desde la solicitud")
+    comprobar_huellas(ctx, datos)
 
     # Antes de iniciar: datos completos y candidato ejecutable (la solicitud sigue pendiente).
     pre = PRECOMPROBACIONES.get(datos["evaluador"])
@@ -315,10 +401,15 @@ def execute_opening(
     )
     evaluator = EVALUADORES[datos["evaluador"]]
     eval_ctx = EvalContext(load_zones(ctx.zones_path), candidato, datos["commit"], datos["arbol"])
+    publicar = None
     try:
         with _isolated_vault_access(started["hash"]):
-            informe = dict(evaluator(eval_ctx))
-        informe_txt = canonical(informe)  # debe ser serializable
+            salida = evaluator(eval_ctx)
+        if isinstance(salida, caja.Evaluacion):
+            informe, publicar = dict(salida.informe), salida.publicar
+        else:
+            informe = dict(salida)
+        informe_txt = canonical(informe, finito=True)  # sin NaN ni ±inf
     except Exception as exc:
         # Ni mensaje ni repr: podrían llevar valores de la caja. Solo tipo y ubicación.
         tipo, donde = type(exc).__name__, _ubicacion(exc)
@@ -347,4 +438,98 @@ def execute_opening(
         now=now,
     )
     reg.write_leaderboard()
+    # La apertura ya está consumida y el informe está en el log: ahora, y solo ahora, disco.
+    if publicar is not None:
+        _publicar(reg, result, publicar, now=now)
     return result
+
+
+def _publicar(reg: Registry, result: dict, publicar: Callable, *, now) -> None:
+    try:
+        publicar(result["datos"]["informe"])
+    except Exception as exc:
+        tipo, donde = type(exc).__name__, _ubicacion(exc)
+        reg.vault_log.append(
+            "publicacion_fallida",
+            {"resultado": result["hash"], "error_tipo": tipo, "ubicacion": donde},
+            now=now,
+        )
+        raise ProtocolError(
+            f"Apertura CONSUMIDA y registrada, pero no se pudieron escribir los archivos ({tipo} "
+            f"en {donde}). El informe está en vault_log; usa `marea vault recuperar`."
+        ) from None
+
+
+def ultimo_resultado(registry: Registry) -> tuple[dict, dict] | None:
+    """(solicitud, resultado) de la última apertura consumida."""
+    entries = registry.vault_log.entries()
+    por_hash = {e["hash"]: e for e in entries}
+    for e in reversed(entries):
+        if e["tipo"] == "apertura_resultado":
+            return por_hash[e["datos"]["solicitud"]], e
+    return None
+
+
+def recover_opening(
+    ctx: VaultContext,
+    *,
+    frase: str | None = None,
+    informes: Path | None = None,
+    now: pd.Timestamp | None = None,
+) -> dict:
+    """Regenera los archivos de la última apertura SIN contar como apertura.
+
+    1. Restauración: si ``dias.parquet`` ya está con el sha256 registrado, solo reescribe
+       ``informe.json`` desde el log (no lee la caja; no hace falta la frase).
+    2. Re-ejecución: con la frase de paso y las MISMAS huellas y código del evaluador, repite
+       la evaluación; solo publica si ``dias.parquet`` da el sha256 registrado. El informe
+       publicado es siempre el del log.
+    Cada recuperación queda en ``vault_log`` como ``apertura_recuperada``.
+    """
+    reg = ctx.registry
+    reg.require_valid()
+    par = ultimo_resultado(reg)
+    if par is None:
+        raise ProtocolError("No hay ninguna apertura consumida que recuperar")
+    request, result = par
+    datos = request["datos"]
+    if datos["evaluador"] != caja.NOMBRE:
+        raise ProtocolError(f"El evaluador {datos['evaluador']!r} no publica archivos")
+    informe = result["datos"]["informe"]
+    informes = Path(informes) if informes is not None else caja.REPORTS_DIR
+    base = {"resultado": result["hash"], "dias_sha256": informe["dias_sha256"]}
+    if caja.dias_publicados(informes, informe):
+        caja.publicar(informes, informe)
+        entry = reg.vault_log.append(
+            "apertura_recuperada", {**base, "modo": "restauracion"}, now=now
+        )
+        return entry
+    if frase is None:
+        raise ProtocolError("Hay que re-ejecutar la evaluación: hace falta la frase de paso")
+    if huella_evaluador(datos["evaluador"]) != datos["evaluador_sha256"]:
+        raise ProtocolError("El código del evaluador ha cambiado desde la solicitud")
+    comprobar_huellas(ctx, datos)
+    if not check_key(reg.root, frase):
+        reg.vault_log.append("frase_incorrecta", {"resultado": result["hash"]}, now=now)
+        raise ProtocolError("Frase de paso incorrecta")
+    eval_ctx = EvalContext(
+        load_zones(ctx.zones_path), datos["candidato"], datos["commit"], datos["arbol"]
+    )
+    try:
+        with _isolated_vault_access(result["hash"]):
+            salida = EVALUADORES[datos["evaluador"]](eval_ctx)
+        coincide = salida.informe["dias_sha256"] == informe["dias_sha256"]
+        if coincide:
+            salida.publicar(informe)
+    except Exception as exc:
+        tipo, donde = type(exc).__name__, _ubicacion(exc)
+        reg.vault_log.append(
+            "recuperacion_fallida", {**base, "error_tipo": tipo, "ubicacion": donde}, now=now
+        )
+        raise ProtocolError(f"La recuperación falló ({tipo} en {donde})") from None
+    entry = reg.vault_log.append(
+        "apertura_recuperada", {**base, "modo": "reejecucion", "coincide": coincide}, now=now
+    )
+    if not coincide:
+        raise ProtocolError("La re-ejecución NO reproduce el sha256 registrado: no se publica nada")
+    return entry

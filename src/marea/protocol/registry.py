@@ -113,8 +113,16 @@ def bloqueo(path: Path, *, espera_s: float = ESPERA_BLOQUEO_S) -> Iterator[None]
                 _soltar(fh)
 
 
-def canonical(obj: object) -> str:
-    return json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+#: Cadenas que solo admiten JSON estricto (sin NaN ni ±inf). ``experiments`` conserva el
+#: comportamiento previo para no cambiar cómo se escriben ni verifican sus entradas.
+CADENAS_FINITAS = frozenset({"vault_log"})
+
+
+def canonical(obj: object, *, finito: bool = False) -> str:
+    """JSON canónico. ``finito``: NaN o ±inf son error (los números finitos no cambian)."""
+    return json.dumps(
+        obj, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=not finito
+    )
 
 
 def entry_hash(entry: dict) -> str:
@@ -179,9 +187,10 @@ class Chain:
             "datos": datos,
         }
         entry["hash"] = entry_hash(entry)
+        texto = canonical(entry, finito=self.path.stem in CADENAS_FINITAS)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("a", encoding="utf-8", newline="\n") as fh:
-            fh.write(canonical(entry) + "\n")
+            fh.write(texto + "\n")
         return entry
 
 
