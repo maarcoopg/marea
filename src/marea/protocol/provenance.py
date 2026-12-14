@@ -53,14 +53,21 @@ def manifest_path(artefacto: Path) -> Path:
     return artefacto.with_name(artefacto.name + SUFFIX)
 
 
-def range_problems(inicio: object, fin: object, zones: Zones) -> list[str]:
+def range_problems(
+    inicio: object, fin: object, zones: Zones, *, entrenamiento_vivo: bool = False
+) -> list[str]:
+    """Problemas del rango de un artefacto. ``entrenamiento_vivo``: un modelo ajustado EN
+    MEMORIA por el proceso en vivo puede usar la caja si el permiso ``vivo_entrenamiento``
+    está activo (nunca un manifiesto escrito: ``write_manifest`` sigue siendo estricto)."""
+    from marea.data.loader import live_training_granted
+
     try:
         start, end = to_utc(inicio), to_utc(fin)
     except Exception as exc:
         return [f"rango no válido: {exc}"]
     if end <= start:
         return [f"rango vacío o invertido: [{start}, {end})"]
-    if zones.overlaps_vault(start, end):
+    if zones.overlaps_vault(start, end) and not (entrenamiento_vivo and live_training_granted()):
         return [f"el rango [{start}, {end}) toca la caja fuerte"]
     return []
 

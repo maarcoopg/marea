@@ -19,7 +19,7 @@ import pandas as pd
 from marea.backtest.datos import FuenteDatos
 from marea.banco import Banco, load_banco
 from marea.banco.bloqueo import verify_lock
-from marea.data.loader import DataLoader, almacen
+from marea.data.loader import DataLoader, almacen, exigir_sin_entrenamiento_vivo
 from marea.errors import ProtocolError
 from marea.lines.lineas import LINEAS, ResultadoLinea, correr
 from marea.lines.metricas import resumen_metricas
@@ -53,6 +53,7 @@ def ejecutar(
     zones: Zones | None = None,
     series: dict | None = None,
 ) -> dict:
+    exigir_sin_entrenamiento_vivo("backtest")
     zones = zones or load_zones()
     limite = comprobar_rango(desde, hasta, zones)
     banco = banco or load_banco(cliente)

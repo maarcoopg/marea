@@ -20,6 +20,7 @@ from marea.config import DATA_ROOT, REPORTS_DIR, TZ_LOCAL
 from marea.data import loader as L
 from marea.data.ingest import omie
 from marea.data.ingest import openmeteo as om
+from marea.data.loader import exigir_sin_entrenamiento_vivo
 from marea.fv import PlantaFV, potencia_fv, rendimiento_especifico
 from marea.protocol.zones import Zones, load_zones
 from marea.timeutils import iso_utc, now_utc
@@ -352,6 +353,7 @@ def escribir_informe(
     *,
     contrastar_corridas: bool = True,
 ) -> Path:
+    exigir_sin_entrenamiento_vivo("auditoría")
     root = Path(root) if root is not None else DATA_ROOT
     zones = zones or load_zones()
     destino = Path(destino) if destino is not None else REPORTS_DIR / "auditoria_datos.md"
