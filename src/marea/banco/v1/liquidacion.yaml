@@ -1,0 +1,11 @@
+# banco-v1 · Liquidación final común a todas las líneas (PROTOCOLO §0.8). Simétrica y causal.
+# p_ref = media de p_compra de todos los cuartos de los últimos 7 días del periodo evaluado;
+# p_ref_valle = media de p_compra de los cuartos P6 de esos 7 días.
+version: banco-v1
+dias_referencia: 7
+bateria: "dE = E_fin - soc_inicial*capacidad. dE>0: abono dE*eta_d*p_ref; dE<0: cargo |dE|/eta_c*p_ref"
+flota: "energía pendiente de furgonetas conectadas / rendimiento, a p_ref_valle (sin abono por exceso)"
+frio: {cop_ref: 2.8, regla: "deuda = C_ef*(T_fin - consigna) kWh térmicos; coste = deuda/cop_ref*p_ref_valle (simétrico)"}
+excedentes: "cierre del mes natural parcial: se aplica el tope sobre lo realizado"
+inicio_periodo: "SoC 0,50, T = 2,0 C, furgonetas según la regla de llegada (sin energía entregada)"
+nota: "la liquidación NO es el valor terminal del planificador (eso es parte del modelo)"

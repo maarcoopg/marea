@@ -35,5 +35,8 @@ jobs:
       - name: Zonas íntegras (si están bloqueadas)
         run: marea zones verify
 
+      - name: Banco íntegro (si está bloqueado)
+        run: marea banco verify
+
       - name: Procedencia (ningún artefacto toca la caja)
         run: marea provenance check

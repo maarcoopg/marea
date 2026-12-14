@@ -1,0 +1,14 @@
+{
+  "version": "banco-v1",
+  "sha256": "16ba2d2570434bbc5c9762b4bc2649947337a40f950104890ca575b91f76a72b",
+  "archivos": {
+    "calendario.yaml": "c91f2b8de218cc7af8924b85e7f91532e0e18d3008fcbcf5a153feb1de3359d6",
+    "clientes.yaml": "15a5470b5eb90a25694b763a1c7c301952b37483b3e55d3c0db8a63d5adf75c8",
+    "liquidacion.yaml": "48d5704c008f20ccb20a9fc3b6a02c30e102453bff1a9c44b4fcd397212ef61a",
+    "precios.yaml": "10004f3d569d98e18b2d5eaf891bc58cadb5b565c60014d5fa672489c0c46cb7",
+    "reglas.yaml": "0a1b4890cce6a547ff3843ed349053ed646f0eba08820a3e800d3ef746614047",
+    "sensibilidades.yaml": "f0436af5ccfc187154fa86f1fdf9ba89e47d7a658abc98f414328229439423ae",
+    "tarifa.yaml": "daa845677717ef11c09d64931579d3b4e436186ffb03224ffdf9b0f105314a62"
+  },
+  "bloqueado_utc": "2026-12-14T13:56:21Z"
+}

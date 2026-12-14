@@ -25,3 +25,7 @@ class ChainBroken(ProtocolError):
 
 class VaultBudgetExhausted(ProtocolError):
     """El presupuesto de aperturas de la caja está agotado."""
+
+
+class BancoLockMismatch(ProtocolError):
+    """El banco congelado no coincide con su hash bloqueado."""
