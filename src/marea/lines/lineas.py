@@ -34,7 +34,7 @@ from marea.lines.previsores import (
 )
 from marea.optim.milp import ValorTerminal, planificar
 from marea.sim.entradas import Entradas, preparar
-from marea.sim.fisica import Simulador, estado_inicial
+from marea.sim.fisica import Estado, EstadoVE, Simulador, estado_inicial
 from marea.sim.liquidacion import Coste, liquidar
 from marea.timeutils import local_midnight_utc
 
@@ -102,6 +102,33 @@ def correr_regla(
     )
 
 
+def estado_inicial_estimado(
+    banco: Banco,
+    fuente: FuenteDatos,
+    previsor: Previsor,
+    tau: pd.Timestamp,
+    m0: pd.Timestamp,
+    estado_real: Estado,
+) -> Estado:
+    """Estado a las 00:00 del primer día tal y como se conoce en ``tau`` (14:00 de D-1).
+
+    Batería y frío: los de inicio de periodo, fijados por el banco (convención conocida de
+    antemano). Flota: furgonetas ya conectadas en ``tau`` (observadas, vía el previsor) más
+    las llegadas PREVISTAS entre ``tau`` y las 00:00; nunca las sesiones reales posteriores.
+    El estado real de ejecución (``estado_real``) sigue aparte.
+    """
+    conectadas = {
+        s.van: EstadoVE(s.salida, s.energia_kwh)
+        for s in fuente.sesiones_reales()
+        if s.llegada <= tau < s.salida
+    }
+    est = previsor.estado_observado(tau, Estado(estado_real.e_bat, estado_real.t_frio, conectadas))
+    for s in previsor.sesiones(tau, tau, m0):
+        if s.salida > m0:
+            est.ve[s.van] = EstadoVE(s.salida, s.energia_kwh)
+    return est
+
+
 def correr_optimizador(
     nombre: str,
     banco: Banco,
@@ -129,9 +156,9 @@ def correr_optimizador(
         if fuente.limite is not None:
             m2 = min(m2, fuente.limite)
         tau = decision(d)
-        # 1) Estado estimado a las 00:00 de D (el primer día, el inicial del periodo).
+        # 1) Estado estimado a las 00:00 de D con lo que se sabe en tau (§0.7).
         if plan_prev is None:
-            est0 = estado.copia()
+            est0 = estado_inicial_estimado(banco, fuente, previsor, tau, m0, estado)
         else:
             obs = previsor.estado_observado(tau, foto)
             ent_r = _entradas(banco, previsor.series(tau, tau, m0))

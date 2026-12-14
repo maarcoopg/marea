@@ -105,3 +105,32 @@ def test_5_c2_ordena_con_lo_publicado_en_tau():
         return r.registros[["carga_kw", "descarga_kw"]].to_numpy()
 
     assert np.allclose(bateria(base), bateria(revisado))
+
+
+def test_1_primer_plan_no_usa_el_estado_real_de_la_flota(monkeypatch):
+    import marea.lines.lineas as L
+    from marea.backtest.datos import FuenteDatos
+    from marea.lines.previsores import PrevisorPersistencia
+    from marea.timeutils import local_midnight_utc
+    from tests import sintetico
+
+    banco = load_banco("mixto")
+    vistos = []
+    original = L.planificar
+
+    def espia(banco_, ent, sesiones, est0, **kw):
+        vistos.append(est0.copia())
+        return original(banco_, ent, sesiones, est0, **kw)
+
+    monkeypatch.setattr(L, "planificar", espia)
+    loader = sintetico.loader("2024-03-15", "2024-04-25")
+    d = date(2024, 4, 9)  # martes: las furgonetas llegaron el lunes después de las 14:00
+    ini, fin = local_midnight_utc(d), local_midnight_utc(date(2024, 4, 10))
+    f = FuenteDatos(banco, loader, inicio=ini, fin=fin, series=sintetico.SERIES)
+    L.correr_optimizador("D", banco, f, PrevisorPersistencia(f), d, d)
+    est0 = vistos[0]
+    media = banco.cliente.flota.energia_kwh["media"]
+    reales = {s.van: s.energia_kwh for s in f.sesiones_reales() if s.llegada < ini < s.salida}
+    assert reales and any(abs(e - media) > 1e-6 for e in reales.values())
+    assert sorted(est0.ve) == sorted(reales)
+    assert all(ev.restante_kwh == pytest.approx(media) for ev in est0.ve.values())
