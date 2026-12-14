@@ -1,0 +1,7 @@
+# Los hashes del protocolo dependen del contenido exacto: finales de línea LF siempre.
+*.py text eol=lf
+*.yaml text eol=lf
+*.lock text eol=lf
+*.jsonl text eol=lf
+*.json text eol=lf
+*.md text eol=lf
