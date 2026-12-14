@@ -32,7 +32,7 @@ from marea.backtest.datos import FuenteDatos
 from marea.banco import Banco
 from marea.config import PROJECT_ROOT, TZ_LOCAL
 from marea.data.loader import DataLoader
-from marea.errors import VaultLocked
+from marea.errors import ProtocolError, VaultLocked
 from marea.protocol import provenance
 from marea.protocol.zones import Zones
 from marea.timeutils import iso_utc
@@ -109,6 +109,8 @@ class Cadencia:
     def toca(self, ultimo: pd.Timestamp | None, tau: pd.Timestamp) -> bool:
         if ultimo is None:
             return True
+        if tau < ultimo:
+            raise ValueError(f"tau {tau} anterior al último ajuste {ultimo}")
         if self.tipo == "mensual":
             m = lambda t: t.tz_convert(TZ_LOCAL).strftime("%Y-%m")  # noqa: E731
             return m(tau) != m(ultimo)
@@ -212,6 +214,13 @@ class Reentrenable:
         return list(self._artefactos)
 
     def asegurar(self, tau: pd.Timestamp) -> None:
+        """Reajusta si toca. Un ``tau`` anterior al último ajuste se rechaza: el modelo
+        vigente usó datos posteriores a ese instante (el walk-forward solo avanza)."""
+        if self._t_ajuste is not None and tau < self._t_ajuste:
+            raise ProtocolError(
+                f"{self.nombre}: tau {iso_utc(tau)} anterior al último ajuste "
+                f"{iso_utc(self._t_ajuste)} (el walk-forward no puede retroceder)"
+            )
         if not self.cadencia.toca(self._t_ajuste, tau):
             return
         self._t_ajuste = tau
