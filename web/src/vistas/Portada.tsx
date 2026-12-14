@@ -22,6 +22,23 @@ const enCasa = (iso: string, hora: number) => {
   return hora < 6.9 || hora >= 17.75;
 };
 
+const laborable = (iso: string) => { const d = new Date(iso + 'T12:00:00').getDay(); return d > 0 && d < 6; };
+/**
+ * Progreso de la carga de una furgoneta en su sesión nocturna (0 a 1). La sesión va de la
+ * llegada (17:45) a la salida (07:00); para la madrugada se usa la tarde del mismo día como
+ * aproximación de la anterior. Fines de semana: progreso acumulado del día. Ilustrativo.
+ */
+function progresoSesion(e: number[], x: number, lab: boolean) {
+  const i = Math.floor(x), corte = 71; // 17:45
+  const suma = (a: number, b: number) => e.slice(a, b).reduce((s, v) => s + v, 0);
+  if (!lab) { const tot = suma(0, e.length); return tot < 0.05 ? 1 : suma(0, i + 1) / tot; }
+  const tarde = suma(corte, e.length), manana = suma(0, 28), tot = tarde + manana;
+  if (tot < 0.05) return 1;
+  if (i < 28) return (tarde + suma(0, i + 1)) / tot;
+  if (i >= corte) return suma(corte, i + 1) / tot;
+  return 1;
+}
+
 export function Portada() {
   const indice = useDatos<IndiceDias>('/data/dias.json');
   const [elegido, setElegido] = useState('2025-04-15');
@@ -43,8 +60,15 @@ export function Portada() {
     return () => cancelAnimationFrame(raf);
   }, [play, dia]);
 
-  const estado = useMemo<EstadoNave | null>(() => {
+  // Energía por furgoneta y cuarto (la k-ésima recibe lo que pasa de 11 kW x k)
+  const veK = useMemo(() => {
     if (!dia) return null;
+    const L = dia[linea];
+    return [0, 1, 2].map((k) => L.ve_kw.map((v) => Math.max(0, Math.min(11, v - 11 * k)) * 0.25));
+  }, [dia, linea]);
+
+  const estado = useMemo<EstadoNave | null>(() => {
+    if (!dia || !veK) return null;
     const L = dia[linea], x = Math.min(idx, dia.cuartos - 1.001);
     const ve = it(L.ve_kw, x);
     const hora = x / 4;
@@ -52,6 +76,9 @@ export function Portada() {
     return {
       hora, soc: it(L.soc, x), diaAnio: diaAnio(dia.dia),
       furgonetas: [casa, casa, casa],
+      cargaVe: veK.map((e) => progresoSesion(e, x, laborable(dia.dia))) as [number, number, number],
+      tFrio: it(L.t_frio, x),
+      fvRel: it(dia.fv_kw, x) / 80,
       flujos: {
         fv: it(L.fv_usada_kw, x), imp: it(L.imp_kw, x), exp: it(L.exp_kw, x),
         carga: it(L.carga_kw, x), descarga: it(L.descarga_kw, x),
@@ -59,7 +86,7 @@ export function Portada() {
         ve: [0, 1, 2].map((k) => Math.max(0, Math.min(11, ve - 11 * k))) as [number, number, number],
       },
     };
-  }, [dia, linea, idx]);
+  }, [dia, linea, idx, veK]);
 
   const i = dia ? Math.min(Math.floor(idx), dia.cuartos - 1) : 0;
   const L = dia?.[linea];
