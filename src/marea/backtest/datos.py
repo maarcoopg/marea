@@ -10,7 +10,10 @@ vista) y las pasa a cuartos de hora:
 - carga base = ``consumo_pu`` x media del banco.
 
 ``reales`` es la verdad para el simulador (todas las filas, última versión de cada dato).
-``vista(tau)`` usa ``loader.as_of(tau)``: deja en NaN lo que aún no estaba disponible.
+``vista(tau)`` usa ``loader.as_of(tau)``: deja en NaN lo que aún no estaba disponible. Solo
+cubre la ventana [tau - ``margen_vista_dias``, tau + 3 días) (lo que miran los previsores y
+las reglas), para que un backtest de todo Desarrollo no recalcule el rango entero en cada
+decisión; se recuerdan las últimas ``MEMO_VISTAS`` vistas.
 El rango se recorta a ``limite`` (fin de Desarrollo) para no tocar nunca la caja.
 """
 
@@ -33,6 +36,7 @@ SERIES = {
     "consumo": "consumo_base_dev",
 }
 COLUMNAS = ("omie", "base_kw", "fv_kw", "t_ext")
+MEMO_VISTAS = 8
 
 
 class FuenteDatos:
@@ -47,6 +51,7 @@ class FuenteDatos:
         series: dict | None = None,
         semilla: str = "dev",
         margen_dias: int = 16,
+        margen_vista_dias: int = 20,
     ) -> None:
         self.banco = banco
         self.loader = loader
@@ -58,40 +63,56 @@ class FuenteDatos:
             r1 = min(r1, limite)
         self.rango = (r0, r1)
         self.limite = limite
+        self.margen_vista = pd.Timedelta(days=margen_vista_dias)
         self.indice = pd.date_range(r0, r1, freq="15min", inclusive="left", tz="UTC")
         self._memo: dict = {}
         self._sesiones: list[Sesion] | None = None
 
     # --- lectura -------------------------------------------------------------------
 
-    def _get(self, clave: str, tau: pd.Timestamp | None) -> pd.DataFrame:
-        loader = self.loader if tau is None else self.loader.as_of(tau)
-        return loader.get(self.series[clave], *self.rango, latest=True)
+    def _ventana(self, tau: pd.Timestamp | None) -> tuple[pd.Timestamp, pd.Timestamp]:
+        if tau is None:
+            return self.rango
+        r0, r1 = self.rango
+        return max(r0, tau - self.margen_vista), min(r1, tau + pd.Timedelta(days=3))
 
-    def _a_cuartos(self, df: pd.DataFrame, col: str, resolucion: int | str) -> pd.Series:
+    def _get(self, clave: str, tau: pd.Timestamp | None) -> pd.DataFrame:
+        # Se lee siempre el rango completo (caché del cargador) y se recorta después.
+        loader = self.loader if tau is None else self.loader.as_of(tau)
+        df = loader.get(self.series[clave], *self.rango, latest=True)
+        if tau is None:
+            return df
+        v0, v1 = self._ventana(tau)
+        return df[(df["ts_utc"] >= v0) & (df["ts_utc"] < v1)].reset_index(drop=True)
+
+    def _a_cuartos(
+        self, df: pd.DataFrame, col: str, resolucion: int | str, indice: pd.DatetimeIndex
+    ) -> pd.Series:
         if df.empty:
-            return pd.Series(np.nan, index=self.indice)
+            return pd.Series(np.nan, index=indice)
         q = a_paso(
             df[["ts_utc", col, *([resolucion] if isinstance(resolucion, str) else [])]],
             resolucion_min=resolucion,
             intensivas=[col],
         )
         s = q.drop_duplicates("ts_utc", keep="last").set_index("ts_utc")[col]
-        return s.reindex(self.indice)
+        return s.reindex(indice)
 
     def _cuartos(self, tau: pd.Timestamp | None) -> pd.DataFrame:
         if tau in self._memo:
             return self._memo[tau]
+        v0, v1 = self._ventana(tau)
+        indice = self.indice[(self.indice >= v0) & (self.indice < v1)]
         precio = self._get("precio", tau)
         precio = precio.assign(omie=precio["precio_es"] / 1000.0)
         meteo = self._get("meteo", tau)
         consumo = self._get("consumo", tau)
-        out = pd.DataFrame(index=self.indice)
-        out["omie"] = self._a_cuartos(precio, "omie", "resolucion_min")
+        out = pd.DataFrame(index=indice)
+        out["omie"] = self._a_cuartos(precio, "omie", "resolucion_min", indice)
         out["base_kw"] = (
             consumo.drop_duplicates("ts_utc", keep="last")
             .set_index("ts_utc")["consumo_pu"]
-            .reindex(self.indice)
+            .reindex(indice)
             * self.banco.cliente.carga_base_media_kw
         )
         if meteo.empty:
@@ -101,8 +122,10 @@ class FuenteDatos:
             meteo = meteo.sort_values("ts_utc").reset_index(drop=True)
             fv = potencia_fv(meteo, self.banco.cliente.planta, intervalo="1h")
             meteo = meteo.assign(fv_kw=fv["potencia_kw"].to_numpy())
-            out["fv_kw"] = self._a_cuartos(meteo, "fv_kw", 60)
-            out["t_ext"] = self._a_cuartos(meteo, "temperature_2m", 60)
+            out["fv_kw"] = self._a_cuartos(meteo, "fv_kw", 60, indice)
+            out["t_ext"] = self._a_cuartos(meteo, "temperature_2m", 60, indice)
+        if tau is not None and len(self._memo) >= MEMO_VISTAS:
+            self._memo.pop(next(k for k in self._memo if k is not None))
         self._memo[tau] = out
         return out
 
@@ -115,7 +138,7 @@ class FuenteDatos:
         return df
 
     def vista(self, tau: pd.Timestamp) -> pd.DataFrame:
-        """Todo el rango tal y como se veía en ``tau`` (NaN = aún no disponible)."""
+        """Ventana alrededor de ``tau`` tal y como se veía entonces (NaN = no disponible)."""
         return self._cuartos(tau)
 
     def sesiones_reales(self) -> list[Sesion]:
