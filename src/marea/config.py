@@ -18,8 +18,15 @@ def _find_project_root() -> Path:
 # --- Rutas -----------------------------------------------------------------
 PROJECT_ROOT: Path = Path(os.environ.get("MAREA_RAIZ", _find_project_root())).expanduser().resolve()
 REGISTRY_DIRNAME = "registry"
+# Almacén de datos (fuera de git): crudos en data/raw, series en data/series y data/vault.
+DATA_ROOT: Path = Path(os.environ.get("MAREA_DATOS", PROJECT_ROOT / "data")).expanduser().resolve()
+RAW_ROOT: Path = DATA_ROOT / "raw"
+REPORTS_DIR: Path = PROJECT_ROOT / "reports"
 
 # --- Tiempo ----------------------------------------------------------------
 # Todo se guarda en UTC; las decisiones y las fechas de zona usan la hora de España.
 TZ_LOCAL = ZoneInfo("Europe/Madrid")
 TZ_LOCAL_NAME = "Europe/Madrid"
+
+# Paso temporal único del análisis (OMIE es de 15 min desde el 01/10/2025).
+PASO = "15min"

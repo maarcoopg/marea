@@ -24,6 +24,12 @@ zonas:
     inicio: 2026-01-01
     fin: 2026-12-13
     acceso: bloqueada
+  # Puente entre la caja y el vivo: solo lo usa el proceso en vivo para entrenar.
+  # Nunca se puntúa y en desarrollo está tan bloqueado como la caja.
+  puente:
+    inicio: 2026-12-14
+    fin: 2027-01-03
+    acceso: solo_vivo
   vivo:
     inicio: 2027-01-04
     fin: null
