@@ -1,4 +1,4 @@
-import {lazy, Suspense, useEffect} from 'react';
+import {lazy, Suspense, useEffect, useRef} from 'react';
 import {Enlace, RUTAS, useRuta} from './lib/ruta';
 import {Portada} from './vistas/Portada';
 
@@ -34,12 +34,21 @@ export function App() {
   useEffect(() => {
     document.title = actual && actual.ruta !== '/' ? `${actual.nombre} · Marea` : 'Marea · Batería de una nave industrial con previsión y optimización';
   }, [actual]);
+  // En móvil la barra de secciones se desplaza en horizontal: centra la pestaña activa para que no quede cortada.
+  const nav = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const n = nav.current, a = n?.querySelector<HTMLElement>('a[aria-current="page"]');
+    if (!n || !a || n.scrollWidth <= n.clientWidth) return;
+    const quieto = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const ra = a.getBoundingClientRect(), rn = n.getBoundingClientRect();
+    n.scrollTo({left: n.scrollLeft + ra.left - rn.left - (rn.width - ra.width) / 2, behavior: quieto ? 'auto' : 'smooth'});
+  }, [ruta]);
   return (
     <div className="marco">
       <a className="saltar" href="#contenido">Saltar al contenido</a>
       <aside className="lateral">
         <Enlace href="/" className="marca" aria-label="Marea, inicio"><Logo /><span>Marea</span></Enlace>
-        <nav aria-label="Secciones">
+        <nav ref={nav} aria-label="Secciones">
           <ul>
             {RUTAS.map((r) => (
               <li key={r.ruta}><Enlace href={r.ruta} aria-current={r.ruta === ruta ? 'page' : undefined}><span className="nav-l">{r.nombre}</span><span className="nav-c">{r.corto}</span></Enlace></li>

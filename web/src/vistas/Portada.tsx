@@ -7,7 +7,7 @@ import {Guia, useGuia} from '../comp/Guia';
 import {Leyenda} from '../comp/Leyenda';
 import type {EstadoNave} from '../escena/Nave';
 import {REPO, reducido, useDatos, useVivo, type Dia, type Escalones, type IndiceDias, type Laboratorio} from '../lib/datos';
-import {diaSemana, eur, fecha, hashCorto, num, pct} from '../lib/formato';
+import {diaSemana, eur, fecha, hashCorto, llano, num, pct} from '../lib/formato';
 import {Enlace} from '../lib/ruta';
 
 const it = (a: number[], x: number) => {
@@ -142,7 +142,7 @@ export function Portada() {
             <span className="control-t" id="t-dia">Día de ejemplo <small>(y lo que ahorra Marea ese día)</small></span>
             <div className="segmentos" role="radiogroup" aria-labelledby="t-dia">
               {indice.d?.dias.map((d) => (
-                <button key={d.dia} role="radio" aria-checked={d.dia === elegido} className={d.dia === elegido ? 'activo' : ''} onClick={() => setElegido(d.dia)} title={d.titulo}>
+                <button key={d.dia} role="radio" aria-checked={d.dia === elegido} className={d.dia === elegido ? 'activo' : ''} onClick={() => setElegido(d.dia)} title={llano(d.titulo)}>
                   <span className="seg-f">{fechaCorta(d.dia)}</span>
                   <span className={`seg-v ${d.ahorro_D_eur < 0 ? 'neg' : ''}`}>{d.ahorro_D_eur >= 0 ? '+' : ''}{num(d.ahorro_D_eur, 2)} €</span>
                 </button>
@@ -192,7 +192,7 @@ export function Portada() {
         {dia && reg && comp && lectura && (
           <div className="rep-pie">
             <Conclusion>
-              <b>{dia.titulo}.</b> La luz es más barata a las {lectura.hMin} ({num(lectura.pMin, 3)} €/kWh) y más cara a las {lectura.hMax} ({num(lectura.pMax, 3)} €/kWh).
+              <b>{llano(dia.titulo)}.</b> La luz es más barata a las {lectura.hMin} ({num(lectura.pMin, 3)} €/kWh) y más cara a las {lectura.hMax} ({num(lectura.pMax, 3)} €/kWh).
               Con Marea, la batería llega a su máximo ({Math.round(lectura.soc * 100)} %) a las {lectura.hSoc}.
             </Conclusion>
             <dl className="costes">
