@@ -73,6 +73,8 @@ class Controlador(Protocol):
         """Consigna de la batería (kW AC, + carga, - descarga); ``neto_kw`` = demanda - FV."""
         ...
 
+    # Opcional: ``limite_fv(k, ent, estado) -> float | None`` (tope de FV; None = sin tope).
+
 
 @dataclass
 class ResultadoSim:
@@ -131,6 +133,7 @@ class Simulador:
         e_min, e_max, pb = bat.e_min, bat.e_max, bat.potencia_kw
         eta_c, eta_d = bat.eta_c, bat.eta_d
         lim_exp = cli.limite_vertido_kw
+        limite_fv = getattr(ctrl, "limite_fv", None)
 
         for k in range(n):
             ts = ent.ts[k]
@@ -145,6 +148,9 @@ class Simulador:
                 estado.ve[s.van] = EstadoVE(s.salida, s.energia_kwh)
 
             sp_frio, sp_ve = ctrl.cargas(k, ent, estado)
+            # Recorte voluntario de FV (inversor), p. ej. para comprar a precio negativo.
+            lim_fv = limite_fv(k, ent, estado) if limite_fv is not None else None
+            fv_disp = ent.fv_kw[k] if lim_fv is None else min(ent.fv_kw[k], max(lim_fv, 0.0))
             # --- frío
             p_frio, p_frio_min = 0.0, 0.0
             if fr is not None:
@@ -169,7 +175,7 @@ class Simulador:
                     forz[van] = min(f, tope)
                     p_ve[van] = min(max(float(sp_ve.get(van, 0.0)), forz[van]), tope)
             ve_tot = sum(p_ve.values())
-            neto = ent.base_kw[k] + p_frio + ve_tot - ent.fv_kw[k]
+            neto = ent.base_kw[k] + p_frio + ve_tot - fv_disp
             # --- batería
             sp_bat = float(ctrl.bateria(k, ent, estado, neto))
             carga = min(max(sp_bat, 0.0), pb, max(e_max - estado.e_bat, 0.0) / (eta_c * DT_H))
@@ -196,7 +202,7 @@ class Simulador:
                     g -= r
             exceso = max(g - pmax, 0.0)
             # --- vertido: se recorta FV
-            fv_usada = ent.fv_kw[k]
+            fv_usada = fv_disp
             if -g > lim_exp + EPS:
                 fv_usada -= -g - lim_exp
                 g = -lim_exp
@@ -215,7 +221,10 @@ class Simulador:
             row["frio_kw"][k] = p_frio
             row["t_frio"][k] = estado.t_frio if fr is not None else np.nan
             row["ve_kw"][k] = ve_tot
-            row["ve_forzada_kw"][k] = sum(min(forz[v], p_ve[v]) for v in p_ve)
+            # Carga forzada = lo que la obligación de salida añade sobre la consigna.
+            row["ve_forzada_kw"][k] = sum(
+                max(min(forz[v], p_ve[v]) - float(sp_ve.get(v, 0.0)), 0.0) for v in p_ve
+            )
             row["carga_kw"][k] = carga
             row["descarga_kw"][k] = descarga
             row["e_bat"][k] = estado.e_bat

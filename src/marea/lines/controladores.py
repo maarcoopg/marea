@@ -148,6 +148,11 @@ class ControladorPlan:
         bat = consignas["bat_kw"].to_numpy()
         frio = consignas["frio_kw"].to_numpy()
         ve = consignas[ve_cols].to_numpy() if ve_cols else np.zeros((len(consignas), 0))
+        # Tope de FV solo donde el plan recorta de verdad (si no, sin tope).
+        self.fv = {}
+        if "plan_fv_kw" in consignas and "fv_prevista_kw" in consignas:
+            recorta = consignas["plan_fv_kw"] < consignas["fv_prevista_kw"] - 1e-6
+            self.fv = dict(consignas.loc[recorta, "plan_fv_kw"].astype(float).items())
         self.filas = {
             ts: (float(bat[i]), float(frio[i]), dict(zip(vans, map(float, ve[i]), strict=True)))
             for i, ts in enumerate(consignas.index)
@@ -160,3 +165,6 @@ class ControladorPlan:
     def bateria(self, k: int, ent: Entradas, estado: Estado, neto_kw: float) -> float:
         f = self.filas.get(ent.ts[k])
         return 0.0 if f is None else f[0]
+
+    def limite_fv(self, k: int, ent: Entradas, estado: Estado) -> float | None:
+        return self.fv.get(ent.ts[k])

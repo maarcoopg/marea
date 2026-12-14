@@ -23,9 +23,10 @@ valor_terminal``. Valor terminal (parametrizable, ``ValorTerminal``): precio ``v
 media de p_compra prevista en los últimos ``ventana_cuartos``; batería ``vt·eta_d·e_fin``;
 flota pendiente ``-vt/rendimiento`` por kWh; frío ``-C·(T_fin - consigna)/cop_ref·vt``.
 
-Sin binarias por defecto (``exclusividad_bateria=True`` añade una por cuarto): importar y
-exportar a la vez no compensa (p_compra > p_exc siempre) y cargar y descargar a la vez solo
-pierde energía (pérdidas + desgaste); un test lo comprueba.
+Binarias mínimas: importar y verter a la vez no compensa mientras p_compra > p_exc; solo en
+los cuartos donde no se cumple (OMIE muy negativo) se añade una binaria de exclusividad.
+Cargar y descargar a la vez solo pierde energía (pérdidas + desgaste); un test comprueba
+que no ocurre (``exclusividad_bateria=True`` añade además una binaria por cuarto).
 El tope mensual de compensación no entra (se aplica en la liquidación).
 """
 
@@ -150,6 +151,17 @@ def planificar(
     m.c_bal = pyo.Constraint(m.T, rule=_balance)
     m.c_imp = pyo.Constraint(m.T, rule=lambda m, t: m.imp[t] <= float(ent.pmax_imp[t]) + m.s_imp[t])
     m.c_exp = pyo.Constraint(m.T, rule=lambda m, t: m.exp[t] <= m.pvu[t])
+    # Binarias mínimas: solo donde importar y verter a la vez podría "compensar"
+    # (p_compra <= p_exc, p. ej. OMIE muy negativo). El contador saldará el cuarto igual.
+    cuartos_y = [t for t in range(n) if ent.p_compra[t] <= ent.p_exc[t] + 1e-9]
+    if cuartos_y:
+        m.TY = pyo.Set(initialize=cuartos_y)
+        m.y = pyo.Var(m.TY, domain=pyo.Binary)
+        big = float(max(ent.pmax_imp.max(), 1.0)) * 2
+        m.c_yi = pyo.Constraint(m.TY, rule=lambda m, t: m.imp[t] <= big * m.y[t])
+        m.c_ye = pyo.Constraint(
+            m.TY, rule=lambda m, t: m.exp[t] <= cli.limite_vertido_kw * (1 - m.y[t])
+        )
 
     def _bat(m, t):
         prev = est0.e_bat if t == 0 else m.e[t - 1]
@@ -208,6 +220,9 @@ def planificar(
             cons[f"ve{v}_kw"] = arr[v]
     nd = n if n_ejecutados is None else n_ejecutados
     imp, exp = val(m.imp), val(m.exp)
+    # Diagnóstico (no son consignas): flujos de red y FV previstos por el plan.
+    cons["plan_imp_kw"], cons["plan_exp_kw"], cons["plan_fv_kw"] = imp, exp, val(m.pvu)
+    cons["fv_prevista_kw"] = ent.fv_kw  # el recorte de FV sí es consigna (ControladorPlan)
     coste_d = float(
         (dt * (ent.p_compra * imp - ent.p_exc * exp + bat.coste_desgaste_eur_kwh * dis))[:nd].sum()
     )
