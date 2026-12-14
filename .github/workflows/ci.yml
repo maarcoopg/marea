@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # las pruebas y el registro consultan el historial git
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Instalar
+        run: pip install -e ".[dev]"
+
+      - name: Ruff
+        run: |
+          ruff check .
+          ruff format --check .
+
+      - name: Pytest
+        run: pytest
+
+      - name: Cadenas del registro
+        run: marea registry verify
+
+      - name: Zonas íntegras (si están bloqueadas)
+        run: marea zones verify
+
+      - name: Procedencia (ningún artefacto toca la caja)
+        run: marea provenance check
