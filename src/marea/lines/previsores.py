@@ -6,6 +6,12 @@
   último día completo disponible; flota = sesiones medias; furgonetas conectadas con salida
   esperada (no la real).
 - ``PrevisorPerfecto``: la verdad (oráculo E).
+
+Disponibilidad de la FV y la meteo observadas (decisión de P.A.D.Y., 14/12/2026): se usa el
+retraso REAL de ERA5 (~6 días) tanto en Desarrollo como en el vivo, para que ambos sean
+coherentes; no se inventa una serie "medida" con +15 min. Por eso la persistencia de FV
+cae en ~D-8 y es deliberadamente floja: la previsión de FV debe apoyarse en la meteo
+PREVISTA (series ``meteo_prev``), que llega en la Fase 3.
 - ``PrevisorCompuesto``: toma algunas columnas de otro previsor (oráculos parciales).
 """
 

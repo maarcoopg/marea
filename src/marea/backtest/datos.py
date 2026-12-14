@@ -5,6 +5,7 @@ vista) y las pasa a cuartos de hora:
 
 - precio OMIE (EUR/MWh -> EUR/kWh), repetido en sus cuartos si es horario (``a_paso``);
 - FV (kW AC) con pvlib a partir de la meteo observada (``meteo_real``) y la planta del banco;
+  conserva el ``available_at`` real de ERA5 (~6 días de retraso), igual en Desarrollo y vivo;
 - temperatura exterior (la misma meteo);
 - carga base = ``consumo_pu`` x media del banco.
 
