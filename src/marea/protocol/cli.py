@@ -358,5 +358,17 @@ def provenance_check(
     typer.echo(f"{len(provenance.find_manifests(root))} manifiestos revisados, sin problemas.")
 
 
+@app.command("web-export")
+def web_export_cmd(
+    salida: Annotated[Path | None, typer.Option(help="Carpeta de salida (web/public/data)")] = None,
+    sin_dias: Annotated[bool, typer.Option(help="No re-simula los días de ejemplo")] = False,
+) -> None:
+    """Exporta los JSON estáticos de la web pública (solo Desarrollo, nunca la caja)."""
+    from marea import web_export
+
+    args = ["--salida", str(salida)] if salida else []
+    raise typer.Exit(web_export.main(args + (["--sin-dias"] if sin_dias else [])))
+
+
 if __name__ == "__main__":
     app()
