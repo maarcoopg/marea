@@ -5,6 +5,7 @@ import {Portada} from './vistas/Portada';
 const Aporte = lazy(() => import('./vistas/Aporte').then((m) => ({default: m.Aporte})));
 const Laboratorio = lazy(() => import('./vistas/Laboratorio').then((m) => ({default: m.Laboratorio})));
 const EnVivo = lazy(() => import('./vistas/EnVivo').then((m) => ({default: m.EnVivo})));
+const Examen = lazy(() => import('./vistas/Examen').then((m) => ({default: m.Examen})));
 const QuePasaria = lazy(() => import('./vistas/QuePasaria').then((m) => ({default: m.QuePasaria})));
 const Como = lazy(() => import('./vistas/Como').then((m) => ({default: m.Como})));
 
@@ -13,6 +14,7 @@ const VISTAS: Record<string, () => React.ReactNode> = {
   '/cuanto-aporta': () => <Aporte />,
   '/laboratorio': () => <Laboratorio />,
   '/en-vivo': () => <EnVivo />,
+  '/examen-final': () => <Examen />,
   '/que-pasaria-si': () => <QuePasaria />,
   '/como-se-evalua': () => <Como />,
 };

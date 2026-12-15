@@ -97,7 +97,7 @@ HORIZONTES = {"omie_precio": (1,), "meteo_real__zaragoza": ()}
 COLUMNAS_PERFIL = ("tipo_dia", "mes", "cuarto", "pu")
 AVISO = (
     "Cliente HIPOTÉTICO y SIMULADO. Evidencia confirmatoria de la caja fuerte "
-    "(2026-01-01 a 2026-12-13), una sola apertura."
+    "(2026-01-01 a 2026-12-09), una sola apertura."
 )
 DECLARACIONES = (
     "Los modelos del periodo en vivo ya entrenaron con datos de 2026 (permiso "
@@ -105,6 +105,8 @@ DECLARACIONES = (
     "C* es la más barata de C y C2 en el total de la caja (misma definición que en "
     "Desarrollo); el desglose mensual usa ese mismo C*.",
     "El cliente de la caja (consumo y flota) usa la semilla secreta del rol caja.",
+    "Enmienda 1 (15/12/2026, antes de abrir): el examen termina el 2026-12-09 y no el "
+    "2026-12-13, por falta de meteorología observada. Los días 10 a 13 no se usan ni se puntúan.",
 )
 
 
@@ -199,7 +201,7 @@ def series_respaldo(cfg: dict) -> set[str]:
 
 def cobertura_caja(zones: Zones, series: dict[str, int], root: Path | None = None) -> dict:
     """Días de la caja sin todos sus instantes, por serie. Solo lee ``ts_utc``."""
-    v = zones.vault
+    v = caja_runner.examen(zones)
     out = {}
     for serie, paso in series.items():
         c = cobertura(serie, v.start_utc, v.end_utc, root=root, zones=zones)
@@ -359,8 +361,8 @@ def precomprobar(
         fallos += auditar_serie(
             serie,
             requeridas[serie],
-            inicio=zones.vault.start_utc,
-            fin=zones.vault.end_utc,
+            inicio=caja_runner.examen(zones).start_utc,
+            fin=caja_runner.examen(zones).end_utc,
             historia=zones.zonas["pre_entrenamiento"].start_utc,
             root=root,
         )
@@ -550,7 +552,7 @@ def comparador(totales: dict[str, float]) -> str:
 
 
 def _dias_caja(zones: Zones) -> int:
-    v = zones.vault
+    v = caja_runner.examen(zones)
     return (v.fin - v.inicio).days + 1
 
 
@@ -617,7 +619,7 @@ def evaluador_caja_v1(ctx, *, repo: Path | None = None, informes: Path | None = 
         raise ProtocolError(f"La etiqueta {ctx.candidato!r} no es la de la solicitud")
     zonas_sha = comprobar_zonas(repo, cand)
     zones = ctx.zones
-    v = zones.vault
+    v = caja_runner.examen(zones)
     dias, res, parquet = correr_candidato(
         repo, cand, desde=v.inicio, hasta=v.fin, rol="caja", apertura=apertura
     )
@@ -679,7 +681,7 @@ def manifiesto_entradas(cfg: dict, zones: Zones, root: Path) -> dict:
     """Hash de las entradas de datos (histórico + caja) de todas las series que lee el
     candidato: un hash por archivo, combinados en orden. Solo hashes, nunca valores."""
     inicio = zones.zonas["pre_entrenamiento"].start_utc
-    fin = zones.vault.end_utc
+    fin = caja_runner.examen(zones).end_utc
     h = hashlib.sha256()
     n = 0
     for serie in sorted(series_requeridas(cfg)):

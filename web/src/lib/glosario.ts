@@ -30,7 +30,7 @@ export const GLOSARIO = {
   },
   caja: {
     titulo: 'Caja fuerte (2026)',
-    texto: 'Un año entero de datos que nadie ha usado para ajustar el modelo. Se abrirá una sola vez, con el modelo congelado, y el resultado se publicará salga como salga.',
+    texto: 'Datos de 2026 que no se han usado para ajustar el modelo que se examina. Se abrirá una sola vez, con el modelo congelado, y el resultado se publicará salga como salga.',
   },
   n: {
     titulo: 'N (intentos contados)',
@@ -42,7 +42,7 @@ export const GLOSARIO = {
   },
   sello: {
     titulo: 'Plan sellado',
-    texto: 'Antes de que empiece el día, se publica en GitHub una huella digital (hash) del plan. Así cualquiera puede comprobar que el plan no se cambió después de ver el resultado.',
+    texto: 'Antes de que empiece el día, se guarda una huella digital (hash) del plan con la hora certificada por una entidad independiente. Así se puede comprobar que el plan no se cambió después de ver el resultado.',
   },
   mae: {
     titulo: 'Error de previsión (MAE, nMAE)',

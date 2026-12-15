@@ -1,4 +1,4 @@
-import {Aviso, Cabecera, Cifra, Lectura} from '../comp/ui';
+import {Aviso, Cabecera, Cifra, EnObras, Lectura} from '../comp/ui';
 import {Ayuda} from '../comp/Ayuda';
 import {REPO, useVivo} from '../lib/datos';
 import {eur, fecha, fechaCorta, hashCorto, num} from '../lib/formato';
@@ -8,6 +8,18 @@ export function EnVivo() {
   if (v.error) return <article className="vista"><Aviso>No se pudieron leer los datos del vivo.</Aviso></article>;
   if (!v.d) return <div className="cargando alto" aria-busy="true" />;
   const {vivo, sellos, resultados, ensayo} = v.d;
+  if (ensayo) {
+    return (
+      <article className="vista">
+        <Cabecera titulo="En vivo" etiqueta="Planes sellados antes de conocer el resultado">
+          <p>Cada día a las 14:00 (hora de Madrid), Marea calculará el plan del día siguiente y lo sellará <Ayuda t="sello" />. Después se comparará con lo que de verdad costó la luz. Contarán todos los días, también los que salgan mal.</p>
+        </Cabecera>
+        <EnObras cuando="Empieza el 4 de enero de 2027.">
+          Todavía no hay resultados en vivo. Cuando empiece, aquí se verá día a día cuánto ahorra o pierde Marea frente a la mejor regla simple.
+        </EnObras>
+      </article>
+    );
+  }
   const planes = sellos.filter((s) => s.tipo === 'sello');
   const aTiempo = planes.filter((s) => s.a_tiempo).length;
   const opt = vivo.clasificacion.find((c) => c.comparador);
@@ -21,16 +33,15 @@ export function EnVivo() {
   return (
     <article className="vista">
       <Cabecera titulo="En vivo" etiqueta="Planes sellados antes de conocer el resultado">
-        <p>Desde el {fecha(vivo.inicio_vivo)}, cada día a las 14:00 (hora de Madrid) se calcula el plan del día siguiente con una versión congelada del modelo y se publica su hash en GitHub antes del corte. Todos los días cuentan: si el proceso falla o llega tarde, se aplica la regla C de respaldo y se publica.</p>
+        <p>Desde el {fecha(vivo.inicio_vivo)}, cada día a las 14:00 (hora de Madrid) se calcula el plan del día siguiente con una versión congelada del modelo y se sella antes del corte con la hora certificada por una entidad independiente. Todos los días cuentan: si el proceso falla o llega tarde, se aplica la regla C de respaldo y se publica.</p>
       </Cabecera>
-      {ensayo && <Aviso tono="ensayo"><b>Ensayo.</b> Hasta el 4 de enero de 2027 esta página muestra días de Desarrollo en el formato exacto del vivo para comprobar la publicación. No son resultados en vivo ni sellos reales.</Aviso>}
 
       <Lectura>
         Las cifras resumen los días ya puntuados. La gráfica muestra, día a día, cuánto ahorró Marea frente a la mejor regla simple <Ayuda t="regla" />:
         hacia arriba (verde) gana, hacia abajo (coral) pierde. Las tablas son el registro completo de versiones y sellos <Ayuda t="sello" />.
       </Lectura>
       <div className="cifras">
-        <Cifra valor={String(dias.length)} pie={`días puntuados${ensayo ? ' (ensayo)' : ''}`} />
+        <Cifra valor={String(dias.length)} pie={"días puntuados"} />
         <Cifra valor={opt?.ahorro_eur_dia != null ? eur(opt.ahorro_eur_dia) : '—'} pie={`ahorro medio por día de Marea (${opt?.version ?? 'versión'}) frente a la regla ${ref}`} tono="bat" />
         <Cifra valor={planes.length ? `${num((aTiempo / planes.length) * 100, 0)} %` : '—'} pie={`planes sellados a tiempo (${aTiempo} de ${planes.length})`} />
         <Cifra valor={String(vivo.respaldos_total)} pie="días en que falló el plan y se aplicó la regla de respaldo (C)" />

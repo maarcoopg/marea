@@ -37,3 +37,15 @@ export function Lectura({children, titulo = 'Cómo leerlo'}: {children: ReactNod
 
 /** Frase de conclusión de una gráfica. */
 export const Conclusion = ({children}: {children: ReactNode}) => <p className="conclusion"><span aria-hidden="true">→ </span>{children}</p>;
+
+/** Cartel para una sección que aún no tiene datos. */
+export function EnObras({children, cuando}: {children: ReactNode; cuando: string}) {
+  return (
+    <section className="obras" aria-labelledby="t-obras">
+      <span className="obras-franja" aria-hidden="true" />
+      <h2 id="t-obras">Estamos trabajando en ello</h2>
+      <p>{children}</p>
+      <p className="obras-cuando">{cuando}</p>
+    </section>
+  );
+}

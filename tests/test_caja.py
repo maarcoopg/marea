@@ -148,11 +148,23 @@ def test_cobertura_caja_detecta_dias_incompletos(tmp_path):
     _almacen(tmp_path, "omie_precio", "15min", "2026-12-14", quitar="2026-03-29")
     _almacen(tmp_path, "meteo_real__zaragoza", "1h", "2026-12-09")
     out = caja.cobertura_caja(load_zones(), dict(caja.SERIES_VERDAD), tmp_path)
-    assert out["omie_precio"]["dias"] == 347
+    assert out["omie_precio"]["dias"] == 343  # Enmienda 1: hasta el 2026-12-09
     assert out["omie_precio"]["dias_incompletos"] == 1  # día de cambio de hora incluido
     assert out["omie_precio"]["primer_incompleto"] == "2026-03-29"
-    assert out["meteo_real__zaragoza"]["dias_incompletos"] == 5
+    assert out["meteo_real__zaragoza"]["dias_incompletos"] == 1
     assert out["meteo_real__zaragoza"]["ultimo_completo"] == "2026-12-08"
+
+
+def test_el_examen_termina_el_9_de_diciembre_y_no_lee_mas():
+    zones = load_zones()
+    e = caja_runner.examen(zones)
+    assert (e.inicio, e.fin) == (date(2026, 1, 1), date(2026, 12, 9))
+    assert zones.vault.fin == date(2026, 12, 13)  # la zona bloqueada no cambia
+    assert caja._dias_caja(zones) == 343
+    zona, limite = caja_runner.limite_tramo(zones, e.inicio, e.fin)
+    assert zona == "caja" and limite == to_utc("2026-12-10 00:00+01:00")
+    with pytest.raises(ValueError):
+        caja_runner.limite_tramo(zones, e.inicio, date(2026, 12, 10))
 
 
 def test_precomprobacion_falla_sin_consumir_apertura(ctx, monkeypatch):
@@ -351,6 +363,24 @@ def test_caja_sintetica_completa(sintetica, monkeypatch, tmp_path):
         pd.testing.assert_frame_equal(otro["dias"], dias)
         assert otro["resumen"]["respaldos"] == r["respaldos"]
         assert otro["resumen"]["ajustes_modelo"] == r["ajustes_modelo"]
+
+
+def test_examen_recortado_no_depende_de_los_dias_posteriores(sintetica, monkeypatch):
+    """Enmienda 1: con el fin dentro de la zona, quitar TODOS los datos posteriores al corte
+    no cambia ningún coste, tampoco el del último día ni la liquidación final."""
+    zones, f, perfil = sintetica
+    monkeypatch.setattr(caja_runner, "FIN_EXAMEN", date(2024, 4, 1))
+    monkeypatch.setenv("MAREA_SEMILLA_SECRETA", "secreto-de-pruebas")
+    corte = local_midnight_utc(date(2024, 4, 2))
+    sin_futuro = {s: d[pd.to_datetime(d["ts_utc"], utc=True) < corte] for s, d in f.items()}
+    assert any(len(sin_futuro[s]) < len(f[s]) for s in f)
+    with _isolated_vault_access("prueba"):
+        a = _tramo(sintetica, date(2024, 3, 25), date(2024, 4, 1), "caja")
+        b = _tramo((zones, sin_futuro, perfil), date(2024, 3, 25), date(2024, 4, 1), "caja")
+    assert len(a["dias"]) == 8
+    pd.testing.assert_frame_equal(a["dias"], b["dias"])
+    total = "coste_total_con_liquidacion_eur"
+    assert a["resumen"][total] == b["resumen"][total]
 
 
 def test_consumo_generado_igual_que_el_guardado(sintetica):
