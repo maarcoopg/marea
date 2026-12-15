@@ -250,6 +250,22 @@ def tabla_clasificacion(df: pd.DataFrame) -> list[dict]:
     return out
 
 
+_CAMPOS_SELLO = (
+    "dia",
+    "version",
+    "plan_sha256",
+    "entradas_sha256",
+    "commit_version",
+    "run_id",
+    "a_tiempo",
+    "motivo",
+    "primer_dia",
+    "etiqueta",
+    "zona",
+    "ensayo",
+)
+
+
 def exportar(alm: AlmacenVivo, banco: Banco, *, modo: nucleo.Modo, db: Path | None) -> dict:
     df = con_tope(leer_resultados(alm), banco)
     sellos = [
@@ -258,24 +274,7 @@ def exportar(alm: AlmacenVivo, banco: Banco, *, modo: nucleo.Modo, db: Path | No
             "tipo": e["tipo"],
             "ts_utc": e["ts_utc"],
             "hash": e["hash"],
-            **{
-                k: e["datos"].get(k)
-                for k in (
-                    "dia",
-                    "version",
-                    "plan_sha256",
-                    "entradas_sha256",
-                    "commit_version",
-                    "run_id",
-                    "a_tiempo",
-                    "motivo",
-                    "primer_dia",
-                    "etiqueta",
-                    "zona",
-                    "ensayo",
-                )
-                if k in e["datos"]
-            },
+            **{k: e["datos"].get(k) for k in _CAMPOS_SELLO if k in e["datos"]},
         }
         for e in alm.entradas()
     ]
@@ -303,5 +302,11 @@ def exportar(alm: AlmacenVivo, banco: Banco, *, modo: nucleo.Modo, db: Path | No
         Path(db).parent.mkdir(parents=True, exist_ok=True)
         with sqlite3.connect(db) as con:
             df.to_sql("dias", con, if_exists="replace", index=False)
-            pd.DataFrame(sellos).to_sql("sellos", con, if_exists="replace", index=False)
+            # Con columnas fijas: sin sellos todavía, un DataFrame vacío sin columnas
+            # generaría «CREATE TABLE sellos ()», que SQLite rechaza.
+            columnas = ["n", "tipo", "ts_utc", "hash", *_CAMPOS_SELLO]
+            filas = pd.DataFrame(
+                sellos, columns=list(dict.fromkeys(columnas + [k for s in sellos for k in s]))
+            )
+            filas.to_sql("sellos", con, if_exists="replace", index=False)
     return resumen
