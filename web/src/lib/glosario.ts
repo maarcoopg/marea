@@ -30,7 +30,7 @@ export const GLOSARIO = {
   },
   caja: {
     titulo: 'Caja fuerte (2026)',
-    texto: 'Datos de 2026 que no se han usado para ajustar el modelo que se examina. Se abrirá una sola vez, con el modelo congelado, y el resultado se publicará salga como salga.',
+    texto: 'Datos de 2026 que no se usaron para diseñar ni elegir el modelo que se examina. Se abrió una sola vez, el 15 de diciembre de 2026, con el modelo congelado.',
   },
   n: {
     titulo: 'N (intentos contados)',

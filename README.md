@@ -25,7 +25,7 @@ Campeón vigente en desarrollo: **E7** (EXP-0008). Tabla generada por `marea reg
 Situación del registro:
 
 - **N = 9**: candidatos evaluados desde que se bloquearon las zonas. El contador no se reinicia y aparece en cada tabla.
-- **Caja fuerte: 0 de 1 aperturas usadas.** Todavía no hay evidencia confirmatoria. Los resultados de desarrollo son exploratorios.
+- **Caja fuerte: 1 de 1 aperturas usadas.** E7 ahorra 14,10 EUR/día frente a C\* en 343 días de 2026 (IC 95 %: 11,4 a 16,8 con bloques de 14 días). Cumple el criterio pre-registrado. Los resultados de desarrollo siguen siendo exploratorios.
 - **Periodo en vivo:** pendiente. Empieza con el primer día sellado (objetivo: 4 de enero de 2027).
 - **Fracción vs E.** E es el oráculo del horizonte: la previsión perfecta. Es una referencia de techo dentro de este diseño, no un máximo global.
 - **Regla de promoción.** E7 se promovió con la regla v2, que sustituyó a la v1 tras registrarse el diagnóstico de oráculos. Los veredictos anteriores no cambian. Detalle en [docs/protocolo.md](docs/protocolo.md).
