@@ -39,6 +39,7 @@ import os
 import sys
 import time
 import traceback
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -47,6 +48,9 @@ import yaml
 
 LINEAS_FIJAS = ("A", "B", "C", "C2", "E")
 LINEAS = (*LINEAS_FIJAS, "D")
+#: Último día que puntúa el examen (PROTOCOLO §6, «Enmienda 1», declarada antes de abrir). La
+#: zona bloqueada no cambia: los días posteriores siguen cerrados y el evaluador no los usa.
+FIN_EXAMEN = date(2026, 12, 9)
 SERIE_CONSUMO = "consumo_base_dev"  # nombre con el que el candidato lee el consumo base
 
 
@@ -173,10 +177,15 @@ def permitir_entrenamiento_en_apertura() -> list[dict]:
 # --- tramo ----------------------------------------------------------------------------------
 
 
+def examen(zones):
+    """Tramo de la caja que se examina: la zona bloqueada, recortada a ``FIN_EXAMEN``."""
+    v = zones.vault
+    return replace(v, fin=FIN_EXAMEN) if v.inicio <= FIN_EXAMEN < v.fin else v
+
+
 def limite_tramo(zones, desde: date, hasta: date) -> tuple[str, pd.Timestamp]:
     """Zona del tramo (``desarrollo`` o ``caja``) y su fin (las vistas no pasan de ahí)."""
-    for nombre in ("desarrollo", "caja"):
-        z = zones.zonas[nombre]
+    for nombre, z in (("desarrollo", zones.zonas["desarrollo"]), ("caja", examen(zones))):
         if z.inicio <= desde <= hasta <= z.fin:
             return nombre, z.end_utc
     raise ValueError(f"El tramo {desde}..{hasta} debe estar entero en Desarrollo o en la caja")

@@ -1,7 +1,7 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {Escenario, kw} from '../comp/Escenario';
 import {Linea24} from '../comp/Linea24';
-import {Aviso, Cifra, Conclusion, Etiqueta, Lectura} from '../comp/ui';
+import {Cifra, Conclusion, Etiqueta, Lectura} from '../comp/ui';
 import {Ayuda} from '../comp/Ayuda';
 import {Guia, useGuia} from '../comp/Guia';
 import {Leyenda} from '../comp/Leyenda';
@@ -261,7 +261,7 @@ function Resumen() {
         <h2 id="t-res">En {t.dias} días simulados, Marea ahorra {eur(t.ahorro_D_eur_dia)} al día frente a la mejor regla simple</h2>
         <Lectura>
           Media del 7/3/2024 al 31/12/2025, el periodo en el que se ha desarrollado el modelo <Ayuda t="desarrollo" />.
-          Es un resultado exploratorio: la prueba de verdad será abrir una vez el año 2026, que nadie ha mirado, y el periodo en vivo desde enero de 2027.
+          Es un resultado exploratorio: la prueba de verdad será el <Enlace href="/examen-final">examen final con datos de 2026</Enlace> y el periodo <Enlace href="/en-vivo">en vivo</Enlace>, desde enero de 2027.
         </Lectura>
       </div>
       <div className="cifras">
@@ -280,6 +280,7 @@ function Hoy() {
   if (v.error) return null;
   if (!v.d) return <section className="bloque cargando" aria-busy="true" />;
   const {vivo, sellos, resultados, ensayo} = v.d;
+  if (ensayo) return null; // hasta que empiece el vivo no hay nada que enseñar
   const ult = [...sellos].reverse().find((s) => s.tipo === 'sello');
   const dia = ult?.dia;
   const delDia = resultados.filter((r) => r.dia === dia);
@@ -289,10 +290,9 @@ function Hoy() {
       <div className="bloque-cab">
         <h2 id="t-hoy">El último plan sellado</h2>
         <Lectura>
-          Cada día, el plan de Marea se «sella» <Ayuda t="sello" /> en GitHub antes de que empiece el día: así no se puede retocar
+          Cada día, el plan de Marea se «sella» <Ayuda t="sello" /> antes de que empiece el día: así no se puede retocar
           después de ver el resultado. A la izquierda, la ficha del sello; a la derecha, lo que costó el día con cada estrategia.
         </Lectura>
-        {ensayo && <Aviso tono="ensayo"><b>Ensayo.</b> El vivo empieza el 4 de enero de 2027. Hasta entonces este panel usa días de desarrollo en el formato del vivo; no son resultados en vivo.</Aviso>}
       </div>
       {ult ? (
         <div className="hoy-rej">
@@ -302,7 +302,7 @@ function Hoy() {
             <div><dt>Sellado (UTC)</dt><dd className="mono">{ult.ts_utc.replace('T', ' ').replace('Z', '')}</dd></div>
             <div><dt>A tiempo</dt><dd>{ult.a_tiempo ? 'Sí, antes del corte' : 'No: se aplicó la regla de respaldo (C)'}</dd></div>
             <div><dt>Huella del plan</dt><dd className="mono" title={ult.plan_sha256}>{hashCorto(ult.plan_sha256)}</dd></div>
-            <div><dt>Commit</dt><dd className="mono">{ult.commit_version ? <a href={`${REPO}/commit/${ult.commit_version}`}>{ult.commit_version.slice(0, 10)}</a> : ensayo ? 'ensayo' : '—'}</dd></div>
+            <div><dt>Commit</dt><dd className="mono">{ult.commit_version ? <a href={`${REPO}/commit/${ult.commit_version}`}>{ult.commit_version.slice(0, 10)}</a> : '—'}</dd></div>
           </dl>
           <div>
             <h3 className="mini">Coste de ese día con cada estrategia</h3>

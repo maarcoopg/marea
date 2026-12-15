@@ -10,6 +10,7 @@ export const RUTAS = [
   {ruta: '/cuanto-aporta', nombre: 'De dónde sale el ahorro', corto: 'Ahorro'},
   {ruta: '/laboratorio', nombre: 'Ideas probadas', corto: 'Ideas'},
   {ruta: '/en-vivo', nombre: 'En vivo', corto: 'En vivo'},
+  {ruta: '/examen-final', nombre: 'Examen final', corto: 'Examen'},
   {ruta: '/que-pasaria-si', nombre: 'Qué pasaría si', corto: 'Supuestos'},
   {ruta: '/como-se-evalua', nombre: 'Cómo se evalúa', corto: 'Método'},
 ] as const;

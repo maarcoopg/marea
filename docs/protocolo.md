@@ -113,7 +113,7 @@ Esta sección se escribió el 14/12/2026, antes de abrir la caja. Fija qué se e
 - El candidato es una etiqueta git inmutable (previsto: `vivo-E7`, el campeón EXP-0008) con la configuración que le asigna `vivo/versiones.yaml` (`experimentos/E7.yaml`).
 - El evaluador crea un `git worktree` del commit de la etiqueta y comprueba que su árbol es el de la solicitud. Después lanza un subproceso que importa **el código congelado del candidato**: previsores, planificador, simulador, banco y líneas.
 - El candidato carga sus propias zonas, que deben ser idénticas a las bloqueadas.
-- Recorre todos los días de la caja (2026-01-01 a 2026-12-13, 347 días) con el mismo camino que un experimento de Desarrollo:
+- Recorre todos los días del examen (2026-01-01 a 2026-12-09, 343 días; ver «Enmienda 1») con el mismo camino que un experimento de Desarrollo:
   - decisión a las 14:00 de D−1 (hora de Madrid);
   - vistas por `available_at`;
   - reentrenamiento walk-forward con la cadencia de la configuración y solo datos anteriores a la decisión;
@@ -134,7 +134,7 @@ Esta sección se escribió el 14/12/2026, antes de abrir la caja. Fija qué se e
 
 | Campo | Qué es |
 |---|---|
-| `dias_evaluados` | Días puntuados. Deben ser los 347 de la caja; si no, la evaluación falla |
+| `dias_evaluados` | Días puntuados. Deben ser los 343 del examen; si no, la evaluación falla |
 | `comparador` | C o C2: la más barata en el total de la caja |
 | `coste_eur_dia` | Coste medio diario de A, B, C, C2, E, D y C\*, sin liquidación final |
 | `coste_total_con_liquidacion_eur` | Coste total de cada línea con la liquidación final |
@@ -198,10 +198,17 @@ Esta sección se escribió el 14/12/2026, antes de abrir la caja. Fija qué se e
 - Las previsiones que **solo** hacen de respaldo (ICON-EU de Zaragoza en E7) rellenan únicamente los huecos de la principal. Como la principal debe estar completa y disponible en cada tau, sus valores no llegan a usarse. Para ellas, **solo los NaN de valores** son aviso: un NaN de respaldo no rellena nada. Todo lo demás bloquea: rejilla, disponibilidad en cada tau, tiempos nulos, ±inf y columnas ausentes. A 14/12/2026, ICON-EU falló en la caja la comprobación de nulos o NaN, cuando aún incluía los tiempos. Con la separación nueva no se ha vuelto a pasar sobre la caja: lo dirá `marea vault precomprobar` antes de abrir.
 - Corre en el paso 1 **antes** de registrar la solicitud: si falla, no se consume la apertura.
 - Vuelve a correr en el paso 2 **antes** de `apertura_iniciada`: si falla, la solicitud queda pendiente y se puede reintentar.
-- No se evalúa nunca una caja recortada.
+- No se evalúa nunca un examen incompleto: deben estar los 343 días, de 2026-01-01 a 2026-12-09.
 - `marea vault precomprobar --candidato <etiqueta>` dice si ya se puede abrir.
 
-**Cuándo se puede abrir.** ERA5 llega con unos 5 a 7 días de retraso. A 14/12/2026 el almacén tiene la meteorología observada hasta el 2026-12-08: faltan 5 días (09 a 13/12). OMIE y las previsiones ya cubren la caja. La apertura es posible como pronto hacia el **20/12/2026**, después de descargar lo que falte con `marea data fetch meteo --solo real --desde 2026-12-09 --hasta 2026-12-13` (escribe en `data/vault` sin mostrar valores) y de que `marea vault precomprobar` pase.
+**Enmienda 1 (15/12/2026, antes de abrir).** El examen termina el **2026-12-09** en lugar del 2026-12-13.
+
+- **Motivo.** La meteorología observada (ERA5) llega con unos días de retraso y el 15/12/2026 estaba completa hasta el 9 de diciembre. El autor del proyecto decidió no esperar a los cuatro días que faltaban.
+- **Qué se sabía al decidirlo.** Ningún resultado de la caja: 0 aperturas, 0 solicitudes y ningún intento. La fecha final la marca el último día con datos completos.
+- **Qué cambia.** Solo el último día que se puntúa: 343 días en lugar de 347. Candidato, comparador, métricas, criterio de lectura y número de aperturas son los mismos.
+- **Qué no cambia.** La zona bloqueada sigue siendo 2026-01-01 a 2026-12-13. El evaluador no usa los días 10 a 13: al comprobar los archivos de diciembre descarta sus filas antes de cualquier cálculo. Tampoco se puntuarán después, porque la caja tiene una sola apertura.
+
+**Cuándo se puede abrir.** Cuando `marea vault precomprobar` pase con la semilla secreta en el entorno.
 
 **Validación sin la caja.** `marea vault ensayo --candidato vivo-E7 --exp EXP-0008` ejecuta el mismo camino: worktree, subproceso con el código congelado y consumo generado en memoria con la semilla `dev`. Lo hace sobre un tramo de Desarrollo y compara los costes diarios con los registrados de EXP-0008. Solo muestra diferencias, nunca cifras en euros. Resultado del 14/12/2026:
 
