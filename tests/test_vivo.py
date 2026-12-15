@@ -375,3 +375,18 @@ def test_api_solo_lectura(tmp_path, monkeypatch):
     assert len(cli.get("/vivo/resultados", params={"desde": "2027-01-06"}).json()) == 1
     assert cli.get("/vivo/sellos", params={"dia": "2027-01-05"}).json()[0]["version"] == "E1"
     assert cli.post("/vivo").status_code == 405
+
+
+def test_puntuar_sin_ningun_sello_aun_no_falla(tmp_path, loader, banco):
+    # Antes del primer sello (p. ej. el día en que arranca el vivo) la exportación a SQLite
+    # no debe romperse por crear una tabla sin columnas.
+    est = tmp_path / "estado"
+    score_live.puntuar(
+        estado=est, modo="simulado", hasta=D1, loader=loader, banco=banco, db=tmp_path / "v.db"
+    )
+    import sqlite3
+
+    with sqlite3.connect(tmp_path / "v.db") as con:
+        cols = [r[1] for r in con.execute("PRAGMA table_info(sellos)")]
+        assert {"n", "tipo", "dia", "version"} <= set(cols)
+        assert con.execute("SELECT COUNT(*) FROM sellos").fetchone()[0] == 0
