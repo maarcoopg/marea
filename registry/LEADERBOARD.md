@@ -4,7 +4,7 @@ Generado por `marea` a partir de `registry/experiments.jsonl`. No editar a mano.
 
 - Candidatos evaluados (N global, no reiniciable): **9**
 - En el ranking (árbol limpio): 9; borradores: 0
-- Caja fuerte: abierta **0/1** veces
+- Caja fuerte: abierta **1/1** veces
 
 | ID | Fecha (UTC) | Estado | Commit | Hipótesis |
 |---|---|---|---|---|
