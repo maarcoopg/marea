@@ -37,6 +37,15 @@ export type Experimento = {
   };
   verificaciones?: {ts_utc: string; coincide: boolean; commit: string}[];
 };
+type Costes = Record<'A' | 'B' | 'C' | 'C2' | 'D' | 'E' | 'C*', number>;
+export type ExamenRes = {
+  candidato: string; abierto_utc: string; registro_hash: string; aviso: string; declaraciones: string[];
+  rango: [string, string]; dias_evaluados: number; comparador: string; coste_eur_dia: Costes;
+  ahorro_D_vs_Cstar_eur_dia: number; ic95_ahorro_D_vs_Cstar_eur_dia: Record<'7' | '14', [number, number]>;
+  ic_supera_cero_ambos_bloques: boolean; fraccion_D_sobre_E: number; dias_D_peor_que_Cstar: number;
+  mensual: {mes: string; dias: number; coste_eur_dia: Costes; ahorro_D_vs_Cstar_eur_dia: number; dias_D_peor_que_Cstar: number}[];
+  dias_sha256: string;
+};
 export type Laboratorio = {
   aviso: string; n_global: number; aperturas_caja: number; campeon: string | null;
   historial_campeon: {n: number; ts_utc: string; id: string}[]; experimentos: Experimento[];

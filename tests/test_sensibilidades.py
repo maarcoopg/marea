@@ -189,3 +189,13 @@ def test_export_marca_la_base_con_el_cliente_del_campeon():
     assert cli["resultados"][0]["ahorro_D_eur_dia"] == 0.5  # mixto: punto calculado
     assert web_export._cliente_campeon("EXP-0009", reg) == "solo_frio"
     assert web_export._cliente_campeon("EXP-0001", []) == "mixto"
+
+
+def test_examen_sale_del_registro_y_solo_con_resultado(tmp_path):
+    log = tmp_path / "vault_log.jsonl"
+    assert web_export.examen(log) is None
+    log.write_text('{"tipo":"apertura_solicitada","datos":{}}\n', encoding="utf-8")
+    assert web_export.examen(log) is None
+    ex = web_export.examen()
+    assert ex["candidato"] == "vivo-E7" and ex["dias_evaluados"] == 343
+    assert ex["ic_supera_cero_ambos_bloques"] is True

@@ -102,7 +102,7 @@ La caja fuerte contiene 2026-01-01 a 2026-12-13. Su acceso está bloqueado por c
 - **Contaminación.** Si se modifica el modelo después de ver un resultado de la caja, esa caja se marca como contaminada para ese modelo.
 - **Informe obligatorio.** El resultado se publica sea cual sea.
 
-**Estado actual.** El mecanismo de apertura, su registro y el evaluador real `caja_v1` existen. La caja no se ha abierto (0 de 1).
+**Estado actual.** El mecanismo de apertura, su registro y el evaluador real `caja_v1` existen. La caja se abrió el 15/12/2026 (1 de 1) con `vivo-E7`; resultado al final de esta sección.
 
 ### Evaluador `caja_v1` (pre-registro)
 
@@ -209,6 +209,13 @@ Esta sección se escribió el 14/12/2026, antes de abrir la caja. Fija qué se e
 - **Qué no cambia.** La zona bloqueada sigue siendo 2026-01-01 a 2026-12-13. El evaluador no usa los días 10 a 13: al comprobar los archivos de diciembre descarta sus filas antes de cualquier cálculo. Tampoco se puntuarán después, porque la caja tiene una sola apertura.
 
 **Cuándo se puede abrir.** Cuando `marea vault precomprobar` pase con la semilla secreta en el entorno.
+
+**Resultado (15/12/2026, apertura 1 de 1, primer intento).** Candidato `vivo-E7`, 343 días, C\* = C2.
+
+- Ahorro de D frente a C\*: **14,10 EUR/día** (coste de 20,87 frente a 34,96; −40 %).
+- IC 95 %: [12,11; 16,12] con bloques de 7 días y [11,36; 16,81] con bloques de 14. Ambos por encima de cero: **cumple el criterio**.
+- Descriptivo: 86 % del ahorro del oráculo, 9 días peores que C\* y ahorro medio positivo en los doce meses.
+- El informe completo está en `registry/vault_log.jsonl` (`apertura_resultado`). Esta caja ya no puede dar evidencia confirmatoria de ningún otro modelo.
 
 **Validación sin la caja.** `marea vault ensayo --candidato vivo-E7 --exp EXP-0008` ejecuta el mismo camino: worktree, subproceso con el código congelado y consumo generado en memoria con la semilla `dev`. Lo hace sobre un tramo de Desarrollo y compara los costes diarios con los registrados de EXP-0008. Solo muestra diferencias, nunca cifras en euros. Resultado del 14/12/2026:
 

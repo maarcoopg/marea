@@ -152,8 +152,42 @@ def _aperturas_caja() -> int:
     if not p.is_file():
         return 0
     filas = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x]
-    # Cada solicitud consume el presupuesto (PROTOCOLO §0.6), se ejecute o no.
-    return sum(1 for f in filas if f.get("tipo") == "apertura_solicitada")
+    # Solo un resultado consume la apertura (PROTOCOLO §6).
+    return sum(1 for f in filas if f.get("tipo") == "apertura_resultado")
+
+
+def examen(vault_log: Path | None = None) -> dict | None:
+    """Resultado publicado de la caja, leído del registro encadenado (nunca de los datos)."""
+    p = vault_log or PROJECT_ROOT / "registry" / "vault_log.jsonl"
+    if not p.is_file():
+        return None
+    filas = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x]
+    res = [f for f in filas if f["tipo"] == "apertura_resultado"]
+    if not res:
+        return None
+    i = res[-1]["datos"]["informe"]
+    claves = (
+        "aviso",
+        "declaraciones",
+        "rango",
+        "dias_evaluados",
+        "comparador",
+        "coste_eur_dia",
+        "coste_total_con_liquidacion_eur",
+        "ahorro_D_vs_Cstar_eur_dia",
+        "ic95_ahorro_D_vs_Cstar_eur_dia",
+        "ic_supera_cero_ambos_bloques",
+        "fraccion_D_sobre_E",
+        "dias_D_peor_que_Cstar",
+        "mensual",
+        "dias_sha256",
+    )
+    return {
+        "candidato": i["candidato"]["etiqueta"],
+        "abierto_utc": res[-1]["ts_utc"],
+        "registro_hash": res[-1]["hash"],
+        **{k: i[k] for k in claves},
+    }
 
 
 def escalones(lab: dict) -> dict:
@@ -487,6 +521,8 @@ def main(argv: list[str] | None = None) -> int:
     esc = escalones(lab)
     _json(a.salida / "laboratorio.json", lab)
     _json(a.salida / "escalones.json", esc)
+    if (ex := examen()) is not None:
+        _json(a.salida / "examen.json", ex)
     _json(a.salida / "sensibilidades.json", sensibilidades(esc, reg))
     ensayo_vivo(a.salida, lab)
     if not a.sin_dias:

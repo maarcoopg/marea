@@ -6,7 +6,7 @@ import {Ayuda} from '../comp/Ayuda';
 import {Guia, useGuia} from '../comp/Guia';
 import {Leyenda} from '../comp/Leyenda';
 import type {EstadoNave} from '../escena/Nave';
-import {REPO, reducido, useDatos, useVivo, type Dia, type Escalones, type IndiceDias, type Laboratorio} from '../lib/datos';
+import {REPO, reducido, useDatos, useVivo, type Dia, type Escalones, type ExamenRes, type IndiceDias, type Laboratorio} from '../lib/datos';
 import {diaSemana, eur, fecha, hashCorto, llano, num, pct} from '../lib/formato';
 import {Enlace} from '../lib/ruta';
 
@@ -219,7 +219,7 @@ export function Portada() {
 function Claves() {
   const esc = useDatos<Escalones>('/data/escalones.json').d;
   const t = esc?.periodos.total;
-  const cs = t ? Math.min(t.coste_eur_dia.C, t.coste_eur_dia.C2) : 0;
+  const x = useDatos<ExamenRes>('/data/examen.json').d;
   return (
     <ol className="claves">
       <li>
@@ -234,12 +234,12 @@ function Claves() {
       </li>
       <li className="clave-cifra">
         <span className="clave-n">3 · Cuánto ahorra</span>
-        {t ? (
+        {t && x ? (
           <>
-            <p className="clave-v">{eur(t.ahorro_D_eur_dia)} <span>al día</span></p>
+            <p className="clave-v">{eur(x.ahorro_D_vs_Cstar_eur_dia)} <span>al día</span></p>
             <p className="clave-d">
-              frente a la mejor regla simple de instalador <Ayuda t="regla" />: un {pct((cs - t.coste_eur_dia.D) / cs, 0)} menos
-              en el coste de la energía. Media de {t.dias} días simulados <Ayuda t="desarrollo" />; resultado exploratorio.
+              frente a la mejor regla simple de instalador <Ayuda t="regla" />: un {pct(x.ahorro_D_vs_Cstar_eur_dia / x.coste_eur_dia['C*'], 0)} menos
+              en el coste de la energía. Es el resultado del <Enlace href="/examen-final">examen final de 2026</Enlace>, con cliente simulado. En las pruebas de 2024 y 2025 eran {eur(t.ahorro_D_eur_dia)}.
             </p>
           </>
         ) : <p className="clave-v cargando-txt">…</p>}
@@ -258,10 +258,10 @@ function Resumen() {
   return (
     <section className="bloque" aria-labelledby="t-res">
       <div className="bloque-cab">
-        <h2 id="t-res">En {t.dias} días simulados, Marea ahorra {eur(t.ahorro_D_eur_dia)} al día frente a la mejor regla simple</h2>
+        <h2 id="t-res">En las pruebas de 2024 y 2025, {t.dias} días simulados, Marea ahorra {eur(t.ahorro_D_eur_dia)} al día frente a la mejor regla simple</h2>
         <Lectura>
           Media del 7/3/2024 al 31/12/2025, el periodo en el que se ha desarrollado el modelo <Ayuda t="desarrollo" />.
-          Es un resultado exploratorio: la prueba de verdad será el <Enlace href="/examen-final">examen final con datos de 2026</Enlace> y el periodo <Enlace href="/en-vivo">en vivo</Enlace>, desde enero de 2027.
+          Es un resultado exploratorio. Después vino el <Enlace href="/examen-final">examen final con datos de 2026</Enlace>, que aprobó, y falta el periodo <Enlace href="/en-vivo">en vivo</Enlace>, desde enero de 2027.
         </Lectura>
       </div>
       <div className="cifras">
