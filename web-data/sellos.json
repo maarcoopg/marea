@@ -1,1 +1,157 @@
-[]
+[
+ {
+  "n": 1,
+  "tipo": "alta",
+  "ts_utc": "2026-12-15T13:10:40Z",
+  "hash": "b24d7a08a11af5e49d36cee51cc70bb8b15ce55222f86e7187ba5ac27c6166d1",
+  "version": "E1",
+  "commit_version": "c2ccebd6a4668395288aea86d1a2a8a179f7a279",
+  "primer_dia": "2026-12-16",
+  "etiqueta": "vivo-E1",
+  "zona": "puente"
+ },
+ {
+  "n": 2,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-15T13:10:40Z",
+  "hash": "241a3b5cbea98f2d9250901e1502970ceb7d8e7c0be348fb1dfb16575f37646b",
+  "dia": "2026-12-16",
+  "version": "E1",
+  "run_id": "49547647627",
+  "motivo": "fallo"
+ },
+ {
+  "n": 3,
+  "tipo": "alta",
+  "ts_utc": "2026-12-15T13:10:40Z",
+  "hash": "85cbbbb8c12bc71620712290a04f0abc526db06c965dd4b85fc730d89a272311",
+  "version": "E7",
+  "commit_version": "1409e86864516d4ba014165ca72454c3275744ed",
+  "primer_dia": "2026-12-16",
+  "etiqueta": "vivo-E7",
+  "zona": "puente"
+ },
+ {
+  "n": 4,
+  "tipo": "sello",
+  "ts_utc": "2026-12-15T13:10:40Z",
+  "hash": "ff51ebed5d224b2a13de44797a2b197cdfcc5af5c0bf16b03d3fc4cd1c5a565e",
+  "dia": "2026-12-16",
+  "version": "E7",
+  "plan_sha256": "bd6adffbc44e3b0bee3d982789bf82636df5ecff6c215e3d4d6ce4b53cad8912",
+  "entradas_sha256": "c9eab0953eee70aabbedb49a1418f2b834179d658273e4b66b8ae9ff3976a7d3",
+  "commit_version": "1409e86864516d4ba014165ca72454c3275744ed",
+  "run_id": "49547647627",
+  "a_tiempo": true,
+  "zona": "puente",
+  "ensayo": false
+ },
+ {
+  "n": 5,
+  "tipo": "alta",
+  "ts_utc": "2026-12-15T13:10:40Z",
+  "hash": "1636540c1e3dc98cfdd25359aacb4651cfd5dbc8248eb91cff79d05eae220159",
+  "version": "E7.1",
+  "commit_version": "014c5ec30f695a044a06374a2fb1f71bc14b0b20",
+  "primer_dia": "2026-12-16",
+  "etiqueta": "vivo-E7.1",
+  "zona": "puente"
+ },
+ {
+  "n": 6,
+  "tipo": "sello",
+  "ts_utc": "2026-12-15T13:10:40Z",
+  "hash": "3b5da21c9aa6b46b9eb6be799d2802f2e2a3764c82b5e47c26c94e00671dd38d",
+  "dia": "2026-12-16",
+  "version": "E7.1",
+  "plan_sha256": "9ea3884f0470d4c49bef06c7b81b3602ab6a4f1b9d11f5c7fbf63782f3bb1c4c",
+  "entradas_sha256": "c9eab0953eee70aabbedb49a1418f2b834179d658273e4b66b8ae9ff3976a7d3",
+  "commit_version": "014c5ec30f695a044a06374a2fb1f71bc14b0b20",
+  "run_id": "49547647627",
+  "a_tiempo": true,
+  "zona": "puente",
+  "ensayo": false
+ },
+ {
+  "n": 7,
+  "tipo": "alta",
+  "ts_utc": "2026-12-15T13:10:40Z",
+  "hash": "c2e87ea18de164c5352ac091b1da20d0376f8531947733da1425e8e3c35c02a1",
+  "version": "C",
+  "commit_version": "d3695ff80fc25e83a826a0a727a217a71ccb01c7",
+  "primer_dia": "2026-12-16",
+  "etiqueta": null,
+  "zona": "puente"
+ },
+ {
+  "n": 8,
+  "tipo": "sello",
+  "ts_utc": "2026-12-15T13:10:40Z",
+  "hash": "50b5420a9c5b4b63ef773eab7412894990243453c91a442e5b0600f11d01cb4f",
+  "dia": "2026-12-16",
+  "version": "C",
+  "plan_sha256": "6d746c8432f9826af6d3b1e2416803ccc4db160c831149f896b836a4078f7861",
+  "entradas_sha256": "5f670fb8f73fa379a56083e8ca13076f7995170306d0d5fc68ebd9c886a73097",
+  "commit_version": "d3695ff80fc25e83a826a0a727a217a71ccb01c7",
+  "run_id": "49547647627",
+  "a_tiempo": true,
+  "zona": "puente",
+  "ensayo": false
+ },
+ {
+  "n": 9,
+  "tipo": "alta",
+  "ts_utc": "2026-12-15T13:10:40Z",
+  "hash": "213354c15f1d0147660e06bb4c80c84aaa5e381e5f18178a38aa7e8e36c20d63",
+  "version": "C2",
+  "commit_version": "d3695ff80fc25e83a826a0a727a217a71ccb01c7",
+  "primer_dia": "2026-12-16",
+  "etiqueta": null,
+  "zona": "puente"
+ },
+ {
+  "n": 10,
+  "tipo": "sello",
+  "ts_utc": "2026-12-15T13:10:40Z",
+  "hash": "23945e440d894ab6cbd5afae16932ef1fb5ced2627e677673db7b7316925a65f",
+  "dia": "2026-12-16",
+  "version": "C2",
+  "plan_sha256": "fc6e6779a8166f4f0cb444d510bc7fa9c4101884fa3970f2d8f2583f5bf197a6",
+  "entradas_sha256": "6effca0958a828e20aaf6faf347bbfcef4344f7c5dd38e0d6630b4705114f915",
+  "commit_version": "d3695ff80fc25e83a826a0a727a217a71ccb01c7",
+  "run_id": "49547647627",
+  "a_tiempo": true,
+  "zona": "puente",
+  "ensayo": false
+ },
+ {
+  "n": 11,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-15T13:43:05Z",
+  "hash": "4f81d61336add0e901d253fe0308eb9011fc88024288b8b5375286937af96bea",
+  "dia": "2026-12-16",
+  "version": "E1",
+  "run_id": "49553911566",
+  "motivo": "fallo"
+ },
+ {
+  "n": 12,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-15T14:55:42Z",
+  "hash": "020b2a85674db14abf9464828a096a6387a3f83d257699e6ab4247f09fee6120",
+  "dia": "2026-12-16",
+  "version": "E1",
+  "run_id": "49568907592",
+  "motivo": "fallo"
+ },
+ {
+  "n": 13,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-15T15:46:44Z",
+  "hash": "537cdc566b3c525c84309ee0944dbcd4675765ca1a91037e297b57e0684d4d5f",
+  "dia": "2026-12-16",
+  "version": "E1",
+  "run_id": "49580204945",
+  "motivo": "fallo"
+ }
+]
