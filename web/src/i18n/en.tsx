@@ -12,7 +12,7 @@ export const en: Textos = {
     pieLateral: () => <><b>Hypothetical, simulated</b> customer. Real prices and weather; synthetic consumption. EUR excluding taxes and the capacity charge.</>,
     noEncontrada: 'Page not found',
     volver: 'Back to the industrial unit',
-    pie1: () => <>Marea is a portfolio project by <a href="https://maarcoopg.es">Marco Padilla Gómez</a>. The industrial unit, its consumption, the cold room and the fleet are hypothetical and simulated; the Development results are exploratory.</>,
+    pie1: () => <>Marea is a portfolio project by <a href="https://maarcoopg.es/en">Marco Padilla Gómez</a>. The industrial unit, its consumption, the cold room and the fleet are hypothetical and simulated; the Development results are exploratory.</>,
     pie2: () => <>Prices: OMIE (the Iberian electricity market operator, Spanish division). Weather: <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0), ECMWF and ICON models; PV output with pvlib. Consumption profiles: KIT and GoiEner (Zenodo).</>,
   },
   rutas: {
