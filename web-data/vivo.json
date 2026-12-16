@@ -1,13 +1,13 @@
 {
  "aviso": "Cliente HIPOTÉTICO y SIMULADO. Resultado en vivo: indicativo con pocas semanas; no se extrapola a un año. EUR sin impuestos ni término de potencia.",
  "modo": "vivo",
- "generado_utc": "2026-12-16T02:56:21Z",
+ "generado_utc": "2026-12-16T17:56:42Z",
  "inicio_vivo": "2027-01-04",
  "banco": {
   "version": "banco-v1",
   "sha256": "16ba2d2570434bbc5c9762b4bc2649947337a40f950104890ca575b91f76a72b"
  },
  "clasificacion": [],
- "sellos_total": 4,
- "respaldos_total": 4
+ "sellos_total": 8,
+ "respaldos_total": 5
 }
