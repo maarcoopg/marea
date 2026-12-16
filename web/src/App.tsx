@@ -1,5 +1,8 @@
 import {lazy, Suspense, useEffect, useRef} from 'react';
-import {Enlace, RUTAS, useRuta} from './lib/ruta';
+import {useT} from './i18n';
+import {direccion} from './i18n/idioma';
+import {META} from './i18n/meta';
+import {Enlace, RUTAS, useIdioma, useRuta, type Ruta} from './lib/ruta';
 import {Portada} from './vistas/Portada';
 
 const Aporte = lazy(() => import('./vistas/Aporte').then((m) => ({default: m.Aporte})));
@@ -9,7 +12,7 @@ const Examen = lazy(() => import('./vistas/Examen').then((m) => ({default: m.Exa
 const QuePasaria = lazy(() => import('./vistas/QuePasaria').then((m) => ({default: m.QuePasaria})));
 const Como = lazy(() => import('./vistas/Como').then((m) => ({default: m.Como})));
 
-const VISTAS: Record<string, () => React.ReactNode> = {
+const VISTAS: Record<Ruta, () => React.ReactNode> = {
   '/': () => <Portada />,
   '/cuanto-aporta': () => <Aporte />,
   '/laboratorio': () => <Laboratorio />,
@@ -29,13 +32,38 @@ function Logo() {
   );
 }
 
+/** Enlace a la misma página en el otro idioma, en la esquina superior derecha. */
+function CambioIdioma() {
+  const ruta = useRuta(), otro = useIdioma() === 'es' ? 'en' : 'es';
+  const {cambio} = useT();
+  return <Enlace href={ruta} idioma={otro} className="idioma" hrefLang={otro} lang={otro} aria-label={`${cambio.corto}: ${cambio.etiqueta}`}>{cambio.corto}</Enlace>;
+}
+
+const meta = (sel: string, v: string) => document.head.querySelector(sel)?.setAttribute('content', v);
+/** hreflang de la página abierta: depende de la ruta, así que no puede ir en el HTML estático. */
+function alternativas(ruta: string | null) {
+  document.head.querySelectorAll('link[rel="alternate"][hreflang]').forEach((l) => l.remove());
+  if (ruta) for (const [lang, idioma] of [['es', 'es'], ['en', 'en'], ['x-default', 'es']] as const) {
+    const l = document.createElement('link');
+    l.rel = 'alternate'; l.hreflang = lang; l.href = location.origin + direccion(ruta, idioma);
+    document.head.append(l);
+  }
+}
+
 export function App() {
-  const ruta = useRuta();
-  const vista = VISTAS[ruta];
-  const actual = RUTAS.find((r) => r.ruta === ruta);
+  const ruta = useRuta(), idioma = useIdioma(), t = useT();
+  const actual = RUTAS.find((r) => r === ruta);
+  const vista = actual && VISTAS[actual];
   useEffect(() => {
-    document.title = actual && actual.ruta !== '/' ? `${actual.nombre} · Marea` : 'Marea · Batería de una nave industrial con previsión y optimización';
-  }, [actual]);
+    const m = META[idioma];
+    document.documentElement.lang = idioma;
+    document.title = actual && actual !== '/' ? `${t.rutas[actual].nombre} · Marea` : m.titulo;
+    meta('meta[name="description"]', m.descripcion);
+    meta('meta[property="og:title"]', m.titulo);
+    meta('meta[property="og:description"]', m.ogDescripcion);
+    meta('meta[property="og:locale"]', m.ogLocale);
+    alternativas(actual ?? null);
+  }, [actual, idioma, t]);
   // En móvil la barra de secciones se desplaza en horizontal: centra la pestaña activa para que no quede cortada.
   const nav = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -44,30 +72,31 @@ export function App() {
     const quieto = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const ra = a.getBoundingClientRect(), rn = n.getBoundingClientRect();
     n.scrollTo({left: n.scrollLeft + ra.left - rn.left - (rn.width - ra.width) / 2, behavior: quieto ? 'auto' : 'smooth'});
-  }, [ruta]);
+  }, [ruta, idioma]);
   return (
     <div className="marco">
-      <a className="saltar" href="#contenido">Saltar al contenido</a>
+      <a className="saltar" href="#contenido">{t.app.saltar}</a>
       <aside className="lateral">
-        <Enlace href="/" className="marca" aria-label="Marea, inicio"><Logo /><span>Marea</span></Enlace>
-        <nav ref={nav} aria-label="Secciones">
+        <Enlace href="/" className="marca" aria-label={t.app.inicio}><Logo /><span>Marea</span></Enlace>
+        <nav ref={nav} aria-label={t.app.secciones}>
           <ul>
             {RUTAS.map((r) => (
-              <li key={r.ruta}><Enlace href={r.ruta} aria-current={r.ruta === ruta ? 'page' : undefined}><span className="nav-l">{r.nombre}</span><span className="nav-c">{r.corto}</span></Enlace></li>
+              <li key={r}><Enlace href={r} aria-current={r === ruta ? 'page' : undefined}><span className="nav-l">{t.rutas[r].nombre}</span><span className="nav-c">{t.rutas[r].corto}</span></Enlace></li>
             ))}
           </ul>
         </nav>
-        <p className="lateral-pie">Cliente <b>hipotético y simulado</b>. Precios y meteo reales; consumo sintético. EUR sin impuestos ni término de potencia.</p>
+        <p className="lateral-pie">{t.app.pieLateral()}</p>
       </aside>
+      <CambioIdioma />
       <main id="contenido" tabIndex={-1}>
         <Suspense fallback={<div className="cargando alto" aria-busy="true" />}>
           {vista ? vista() : (
-            <article className="vista"><h1>Página no encontrada</h1><p><Enlace href="/">Volver a la nave</Enlace></p></article>
+            <article className="vista"><h1>{t.app.noEncontrada}</h1><p><Enlace href="/">{t.app.volver}</Enlace></p></article>
           )}
         </Suspense>
         <footer className="pie">
-          <p>Marea es un proyecto de portfolio de <a href="https://maarcoopg.es">Marco Padilla Gómez</a>. La nave, su consumo, la cámara de frío y la flota son hipotéticos y simulados; los resultados de Desarrollo son exploratorios.</p>
-          <p>Precios: OMIE (Operador del Mercado Ibérico de Energía, Polo Español). Meteo: <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0), modelos ECMWF e ICON; producción FV con pvlib. Perfiles de consumo: KIT y GoiEner (Zenodo).</p>
+          <p>{t.app.pie1()}</p>
+          <p>{t.app.pie2()}</p>
         </footer>
       </main>
     </div>

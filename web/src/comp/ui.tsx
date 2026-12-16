@@ -1,4 +1,5 @@
 import type {ReactNode} from 'react';
+import {useT} from '../i18n';
 
 export const Etiqueta = ({children}: {children: ReactNode}) => <p className="etiqueta">{children}</p>;
 
@@ -26,10 +27,11 @@ export function Cabecera({titulo, children, etiqueta}: {titulo: string; children
 }
 
 /** Caja «Qué ves aquí / cómo leerlo» al principio de cada sección. */
-export function Lectura({children, titulo = 'Cómo leerlo'}: {children: ReactNode; titulo?: string}) {
+export function Lectura({children, titulo}: {children: ReactNode; titulo?: string}) {
+  const {comun} = useT();
   return (
     <div className="lectura">
-      <span className="lectura-t">{titulo}</span>
+      <span className="lectura-t">{titulo ?? comun.comoLeerlo}</span>
       <p>{children}</p>
     </div>
   );
@@ -40,10 +42,11 @@ export const Conclusion = ({children}: {children: ReactNode}) => <p className="c
 
 /** Cartel para una sección que aún no tiene datos. */
 export function EnObras({children, cuando}: {children: ReactNode; cuando: string}) {
+  const {comun} = useT();
   return (
     <section className="obras" aria-labelledby="t-obras">
       <span className="obras-franja" aria-hidden="true" />
-      <h2 id="t-obras">Estamos trabajando en ello</h2>
+      <h2 id="t-obras">{comun.estamosTrabajando}</h2>
       <p>{children}</p>
       <p className="obras-cuando">{cuando}</p>
     </section>

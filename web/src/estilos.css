@@ -34,7 +34,7 @@ button { font: inherit; color: inherit; }
 .saltar:focus { left: 8px; }
 
 /* --- marco: barra lateral en escritorio, barra superior en móvil --- */
-.marco { display: grid; grid-template-columns: var(--lateral) minmax(0, 1fr); min-height: 100vh; }
+.marco { position: relative; display: grid; grid-template-columns: var(--lateral) minmax(0, 1fr); min-height: 100vh; }
 .lateral { position: sticky; top: 0; height: 100vh; padding: 26px 20px 22px; display: flex; flex-direction: column; gap: 28px; border-right: 1px solid var(--linea); background: var(--papel); }
 .marca { display: flex; align-items: center; gap: 10px; color: var(--tinta); text-decoration: none; font-weight: 700; font-stretch: 125%; font-size: 22px; letter-spacing: -0.02em; }
 .logo { width: 34px; height: 34px; flex: none; }
@@ -45,11 +45,15 @@ button { font: inherit; color: inherit; }
 .nav-c { display: none; }
 .lateral-pie { margin-top: auto; font-size: 13px; color: var(--tinta-3); line-height: 1.45; }
 .lateral-pie b { color: var(--tinta); font-weight: 600; }
+/* cambio de idioma: esquina superior derecha; en móvil, fijo sobre la barra superior (que le deja hueco) */
+.idioma { position: absolute; top: 20px; right: clamp(18px, 3.2vw, 48px); z-index: 21; display: grid; place-items: center; min-width: 44px; height: 36px; border-radius: 9px; border: 1px solid var(--tinta-3); background: var(--papel); color: var(--tinta); font: 600 13.5px/1 var(--mono); letter-spacing: .04em; text-decoration: none; transition: background-color .15s, color .15s; }
+.idioma:hover { background: var(--tinta); color: var(--papel); }
 main { min-width: 0; padding: 34px clamp(18px, 3.2vw, 48px) 40px; outline: none; }
 
 @media (max-width: 1023px) {
   .marco { grid-template-columns: minmax(0, 1fr); }
-  .lateral { position: sticky; top: 0; z-index: 20; height: auto; flex-direction: row; align-items: center; gap: 14px; padding: 10px 14px; border-right: 0; border-bottom: 1px solid var(--linea); background: color-mix(in srgb, var(--papel) 92%, transparent); backdrop-filter: blur(10px); }
+  .lateral { position: sticky; top: 0; z-index: 20; height: auto; flex-direction: row; align-items: center; gap: 14px; padding: 10px 70px 10px 14px; border-right: 0; border-bottom: 1px solid var(--linea); background: color-mix(in srgb, var(--papel) 92%, transparent); backdrop-filter: blur(10px); }
+  .idioma { position: fixed; top: 9px; right: 14px; }
   .marca { font-size: 18px; }
   .marca span { display: none; }
   .logo { width: 30px; height: 30px; }

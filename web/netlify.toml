@@ -8,6 +8,16 @@
   NODE_VERSION = "22"
 
 [[redirects]]
+  from = "/en"
+  to = "/en.html"
+  status = 200
+
+[[redirects]]
+  from = "/en/*"
+  to = "/en.html"
+  status = 200
+
+[[redirects]]
   from = "/*"
   to = "/index.html"
   status = 200
