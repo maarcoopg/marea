@@ -1,16 +1,17 @@
 import {useCallback, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent} from 'react';
 import type {Dia} from '../lib/datos';
-import {num} from '../lib/formato';
+import {num, porciento} from '../lib/formato';
+import {useT} from '../i18n';
 
 /** Línea de tiempo de 24 h: precio, potencia y batería, con un cursor arrastrable. */
 type P = {dia: Dia; idx: number; onIdx: (i: number) => void; onSuelta?: () => void; linea: 'D' | 'Cstar'};
 
 const PADL = 44, PADR = 12;
 const BANDAS = [
-  {id: 'precio', y: 6, h: 62, t: 'Precio de la luz · €/kWh'},
-  {id: 'potencia', y: 88, h: 74, t: 'Placas y consumo · kW'},
-  {id: 'soc', y: 182, h: 56, t: 'Batería · % de carga'},
-];
+  {id: 'precio', y: 6, h: 62},
+  {id: 'potencia', y: 88, h: 74},
+  {id: 'soc', y: 182, h: 56},
+] as const;
 const H = 262;
 
 function escalon(vals: number[], x: (i: number) => number, y: (v: number) => number) {
@@ -28,6 +29,7 @@ function linea(vals: number[], x: (i: number) => number, y: (v: number) => numbe
 }
 
 export function Linea24({dia, idx, onIdx, onSuelta, linea: lin}: P) {
+  const {linea24: t} = useT();
   const svg = useRef<SVGSVGElement>(null);
   const [W] = useState(() => (matchMedia('(max-width: 640px)').matches ? 460 : 960));
   const n = dia.cuartos;
@@ -73,8 +75,8 @@ export function Linea24({dia, idx, onIdx, onSuelta, linea: lin}: P) {
     <div className="l24">
       <svg
         ref={svg} viewBox={`0 0 ${W} ${H}`} className="l24-svg" role="slider" tabIndex={0}
-        aria-label="Hora del día reproducido" aria-valuemin={0} aria-valuemax={n - 1} aria-valuenow={i}
-        aria-valuetext={`${dia.hora_local[i]}, precio de la luz ${num(dia.precio_compra_eur_kwh[i], 3)} euros por kWh, batería ${Math.round(dia[lin].soc[i] * 100)} %`}
+        aria-label={t.hora} aria-valuemin={0} aria-valuemax={n - 1} aria-valuenow={i}
+        aria-valuetext={t.valor(dia.hora_local[i], num(dia.precio_compra_eur_kwh[i], 3), Math.round(dia[lin].soc[i] * 100))}
         onPointerDown={(e) => { (e.target as Element).setPointerCapture?.(e.pointerId); desdeEvento(e); }}
         onPointerMove={(e) => { if (e.buttons) desdeEvento(e); }}
         onPointerUp={() => onSuelta?.()}
@@ -98,26 +100,26 @@ export function Linea24({dia, idx, onIdx, onSuelta, linea: lin}: P) {
         <path d={g.imp} className="l24-imp" />
         <path d={g.consumo} className="l24-consumo" />
 
-        <text x={PADL - 6} y={BANDAS[2].y + 10} className="l24-eje" textAnchor="end">100 %</text>
-        <text x={PADL - 6} y={BANDAS[2].y + BANDAS[2].h} className="l24-eje" textAnchor="end">0 %</text>
+        <text x={PADL - 6} y={BANDAS[2].y + 10} className="l24-eje" textAnchor="end">{porciento(100)}</text>
+        <text x={PADL - 6} y={BANDAS[2].y + BANDAS[2].h} className="l24-eje" textAnchor="end">{porciento(0)}</text>
         <path d={g.socOtra} className="l24-soc-otra" />
         <path d={g.soc} className="l24-soc" />
 
-        {BANDAS.map((b) => <text key={b.id} x={PADL + 6} y={b.y + 13} className="l24-banda">{b.t}</text>)}
+        {BANDAS.map((b) => <text key={b.id} x={PADL + 6} y={b.y + 13} className="l24-banda">{t[b.id]}</text>)}
         <line x1={cx} x2={cx} y1={2} y2={H - 16} className="l24-cursor" />
         <circle cx={cx} cy={g.yS(dia[lin].soc[i])} r={5} className="l24-punto" />
         <circle cx={cx} cy={g.yP(dia.precio_compra_eur_kwh[i])} r={4} className="l24-punto l24-punto-p" />
         <rect x={cx - 24} y={H - 17} width={48} height={16} rx={8} className="l24-asa" />
         <text x={cx} y={H - 5} className="l24-asa-t" textAnchor="middle">{dia.hora_local[i]}</text>
       </svg>
-      <ul className="l24-ley" aria-label="Leyenda">
-        <li><i className="k-compra" />Precio al comprar (energía + peajes)</li>
-        <li><i className="k-venta" />Precio al vender lo que sobra</li>
-        <li><i className="k-fv" />Producción de las placas</li>
-        <li><i className="k-consumo" />Consumo total</li>
-        <li><i className="k-imp" />Comprado a la red</li>
-        <li><i className="k-soc" />Batería, {lin === 'D' ? 'con Marea' : 'con la regla simple'}</li>
-        <li><i className="k-soc-otra" />Batería, {lin === 'D' ? 'con la regla simple' : 'con Marea'} (para comparar)</li>
+      <ul className="l24-ley" aria-label={t.leyenda}>
+        <li><i className="k-compra" />{t.compra}</li>
+        <li><i className="k-venta" />{t.venta}</li>
+        <li><i className="k-fv" />{t.fv}</li>
+        <li><i className="k-consumo" />{t.consumo}</li>
+        <li><i className="k-imp" />{t.imp}</li>
+        <li><i className="k-soc" />{t.bateria(lin === 'D')}</li>
+        <li><i className="k-soc-otra" />{t.otra(lin !== 'D')}</li>
       </ul>
     </div>
   );

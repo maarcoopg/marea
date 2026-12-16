@@ -1,2 +1,5 @@
 # Rutas limpias (sin #): la aplicación resuelve /cuanto-aporta, /laboratorio, etc.
-/*  /index.html  200
+# Inglés: las mismas rutas con prefijo /en, con su HTML (metadatos en inglés).
+/en    /en.html     200
+/en/*  /en.html     200
+/*     /index.html  200

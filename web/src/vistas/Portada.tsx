@@ -2,12 +2,13 @@ import {useEffect, useMemo, useRef, useState} from 'react';
 import {Escenario, kw} from '../comp/Escenario';
 import {Linea24} from '../comp/Linea24';
 import {Cifra, Conclusion, Etiqueta, Lectura} from '../comp/ui';
-import {Ayuda} from '../comp/Ayuda';
 import {Guia, useGuia} from '../comp/Guia';
 import {Leyenda} from '../comp/Leyenda';
 import type {EstadoNave} from '../escena/Nave';
 import {REPO, reducido, useDatos, useVivo, type Dia, type Escalones, type ExamenRes, type IndiceDias, type Laboratorio} from '../lib/datos';
-import {diaSemana, eur, fecha, hashCorto, llano, num, pct} from '../lib/formato';
+import {useT} from '../i18n';
+import {dato, tituloDia} from '../i18n/datos';
+import {diaSemana, eur, eurPor, eurSigno, fecha, fechaCortaAnio, hashCorto, num, pct, porciento} from '../lib/formato';
 import {Enlace} from '../lib/ruta';
 
 const it = (a: number[], x: number) => {
@@ -43,6 +44,7 @@ function progresoSesion(e: number[], x: number, lab: boolean) {
 }
 
 export function Portada() {
+  const {portada: t, escena: e, comun} = useT();
   const indice = useDatos<IndiceDias>('/data/dias.json');
   const [elegido, setElegido] = useState('2025-04-15');
   const dia = useDatos<Dia>(`/data/dias/${elegido}.json`).d;
@@ -94,11 +96,11 @@ export function Portada() {
   const i = dia ? Math.min(Math.floor(idx), dia.cuartos - 1) : 0;
   const L = dia?.[linea];
   const etiquetas = dia && L ? [
-    {id: 'fv', titulo: 'Placas solares', valor: kw(dia.fv_kw[i]), tono: 'fv' as const},
-    {id: 'bateria', titulo: 'Batería', valor: `${Math.round(L.soc[i] * 100)} % · ${L.carga_kw[i] > 0.5 ? `carga ${kw(L.carga_kw[i])}` : L.descarga_kw[i] > 0.5 ? `entrega ${kw(L.descarga_kw[i])}` : 'en reposo'}`, tono: 'bat' as const},
-    {id: 'frio', titulo: 'Cámara de frío', valor: `${kw(L.frio_kw[i])} · ${num(L.t_frio[i], 1)} °C`, tono: 'frio' as const},
-    {id: 've', titulo: '3 furgonetas', valor: L.ve_kw[i] > 0.2 ? `cargan ${kw(L.ve_kw[i])}` : enCasa(dia.dia, i / 4) ? 'aparcadas' : 'en ruta', tono: 've' as const},
-    {id: 'red', titulo: 'Red eléctrica', valor: L.exp_kw[i] > L.imp_kw[i] ? `vende ${kw(L.exp_kw[i])}` : `compra ${kw(L.imp_kw[i])}`, tono: 'red' as const},
+    {id: 'fv', titulo: e.placas, valor: kw(dia.fv_kw[i]), tono: 'fv' as const},
+    {id: 'bateria', titulo: e.bateria, valor: `${porciento(Math.round(L.soc[i] * 100))} · ${L.carga_kw[i] > 0.5 ? e.carga(kw(L.carga_kw[i])) : L.descarga_kw[i] > 0.5 ? e.entrega(kw(L.descarga_kw[i])) : e.reposo}`, tono: 'bat' as const},
+    {id: 'frio', titulo: e.frio, valor: `${kw(L.frio_kw[i])} · ${num(L.t_frio[i], 1)} °C`, tono: 'frio' as const},
+    {id: 've', titulo: e.furgonetas, valor: L.ve_kw[i] > 0.2 ? e.cargan(kw(L.ve_kw[i])) : enCasa(dia.dia, i / 4) ? e.aparcadas : e.enRuta, tono: 've' as const},
+    {id: 'red', titulo: e.red, valor: L.exp_kw[i] > L.imp_kw[i] ? e.vende(kw(L.exp_kw[i])) : e.compra(kw(L.imp_kw[i])), tono: 'red' as const},
   ] : [];
 
   const reg = dia?.coste_registrado_eur;
@@ -115,47 +117,41 @@ export function Portada() {
   return (
     <>
       <section className="heroe" aria-labelledby="t-heroe">
-        <Etiqueta>Proyecto de portfolio · cliente hipotético y simulado</Etiqueta>
-        <h1 id="t-heroe">Una batería que decide sola, con un día de antelación, cuándo cargar y cuándo gastar.</h1>
-        <p className="entradilla">
-          Marea planifica la energía de una nave industrial inventada en Zaragoza. Funciona con precios de la luz
-          y tiempo reales; el consumo, la nave y sus equipos son simulados.
-        </p>
+        <Etiqueta>{t.etiqueta}</Etiqueta>
+        <h1 id="t-heroe">{t.titulo}</h1>
+        <p className="entradilla">{t.entradilla}</p>
         <Claves />
       </section>
 
       <section className="reproductor" aria-labelledby="t-rep">
         <div className="rep-cab">
           <div>
-            <h2 id="t-rep">Un día en la nave, cuarto de hora a cuarto de hora</h2>
-            <Lectura titulo="Qué ves aquí">
-              La nave reproduce un día real de precios y tiempo. Elige el día y quién gobierna la batería; pulsa ▶ o
-              arrastra la línea de tiempo de abajo. Los cables muestran por dónde pasa la energía en cada momento.
-            </Lectura>
+            <h2 id="t-rep">{t.unDia}</h2>
+            <Lectura titulo={t.queVes}>{t.queVesTexto}</Lectura>
           </div>
-          {!guia && <button type="button" className="boton boton-sec" onClick={() => setGuia(true)}>Cómo leer la nave</button>}
+          {!guia && <button type="button" className="boton boton-sec" onClick={() => setGuia(true)}>{t.comoLeer}</button>}
         </div>
         {guia && <Guia onCierra={() => setGuia(false)} />}
 
         <div className="rep-barra">
           <div className="control">
-            <span className="control-t" id="t-dia">Día de ejemplo <small>(y lo que ahorra Marea ese día)</small></span>
+            <span className="control-t" id="t-dia">{t.diaEjemplo()}</span>
             <div className="segmentos" role="radiogroup" aria-labelledby="t-dia">
               {indice.d?.dias.map((d) => (
-                <button key={d.dia} role="radio" aria-checked={d.dia === elegido} className={d.dia === elegido ? 'activo' : ''} onClick={() => setElegido(d.dia)} title={llano(d.titulo)}>
-                  <span className="seg-f">{fechaCorta(d.dia)}</span>
-                  <span className={`seg-v ${d.ahorro_D_eur < 0 ? 'neg' : ''}`}>{d.ahorro_D_eur >= 0 ? '+' : ''}{num(d.ahorro_D_eur, 2)} €</span>
+                <button key={d.dia} role="radio" aria-checked={d.dia === elegido} className={d.dia === elegido ? 'activo' : ''} onClick={() => setElegido(d.dia)} title={tituloDia(d.titulo)}>
+                  <span className="seg-f">{fechaCortaAnio(d.dia)}</span>
+                  <span className={`seg-v ${d.ahorro_D_eur < 0 ? 'neg' : ''}`}>{eurSigno(d.ahorro_D_eur)}</span>
                 </button>
               ))}
             </div>
           </div>
           <div className="control">
-            <span className="control-t" id="t-lin">Quién gobierna la batería</span>
+            <span className="control-t" id="t-lin">{t.quien}</span>
             <div className="segmentos seg-lin" role="radiogroup" aria-labelledby="t-lin">
-              <button role="radio" aria-checked={linea === 'D'} className={linea === 'D' ? 'activo' : ''} onClick={() => setLinea('D')}>Con Marea</button>
-              <button role="radio" aria-checked={linea === 'Cstar'} className={linea === 'Cstar' ? 'activo' : ''} onClick={() => setLinea('Cstar')}>Regla simple</button>
+              <button role="radio" aria-checked={linea === 'D'} className={linea === 'D' ? 'activo' : ''} onClick={() => setLinea('D')}>{comun.conMarea}</button>
+              <button role="radio" aria-checked={linea === 'Cstar'} className={linea === 'Cstar' ? 'activo' : ''} onClick={() => setLinea('Cstar')}>{comun.regla}</button>
             </div>
-            <span className="control-n">Con Marea = optimizador «D» <Ayuda t="marea" /> · Regla simple = «C*» <Ayuda t="regla" /></span>
+            <span className="control-n">{t.quienNota()}</span>
           </div>
         </div>
 
@@ -165,11 +161,11 @@ export function Portada() {
             <div className="rep-hora" aria-live="off">
               <span className="rep-hh">{dia.hora_local[i]}</span>
               <span className="rep-fecha">{diaSemana(dia.dia)}, {fecha(dia.dia)}</span>
-              <span className="rep-precio">Luz a {num(dia.precio_compra_eur_kwh[i], 3)} €/kWh</span>
-              <span className={`rep-quien ${linea === 'D' ? 'q-d' : 'q-c'}`}>{linea === 'D' ? 'Con Marea' : 'Regla simple'}</span>
+              <span className="rep-precio">{t.luzA(eurPor(dia.precio_compra_eur_kwh[i], 'kWh', 3))}</span>
+              <span className={`rep-quien ${linea === 'D' ? 'q-d' : 'q-c'}`}>{linea === 'D' ? comun.conMarea : comun.regla}</span>
             </div>
           )}
-          <button className="rep-play" onClick={() => setPlay((p) => !p)} aria-pressed={play} aria-label={play ? 'Pausar la reproducción del día' : 'Reproducir el día'}>
+          <button className="rep-play" onClick={() => setPlay((p) => !p)} aria-pressed={play} aria-label={play ? t.pausar : t.reproducir}>
             {play ? <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2" width="3.5" height="12" rx="1" /><rect x="9.5" y="2" width="3.5" height="12" rx="1" /></svg>
               : <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l10-5.5z" /></svg>}
           </button>
@@ -177,9 +173,8 @@ export function Portada() {
         <Leyenda />
 
         <div className="l24-cab">
-          <h3>Las 24 horas del día en tres franjas</h3>
-          <p>Arriba, el precio de la luz; en medio, lo que producen las placas y lo que consume la nave; abajo, cuánto
-            está llena la batería <Ayuda t="soc" />. La línea vertical es la hora que ves en la nave: arrástrala o usa las flechas del teclado.</p>
+          <h3>{t.franjas}</h3>
+          <p>{t.franjasTexto()}</p>
         </div>
         {dia ? (
           <Linea24
@@ -192,19 +187,21 @@ export function Portada() {
         {dia && reg && comp && lectura && (
           <div className="rep-pie">
             <Conclusion>
-              <b>{llano(dia.titulo)}.</b> La luz es más barata a las {lectura.hMin} ({num(lectura.pMin, 3)} €/kWh) y más cara a las {lectura.hMax} ({num(lectura.pMax, 3)} €/kWh).
-              Con Marea, la batería llega a su máximo ({Math.round(lectura.soc * 100)} %) a las {lectura.hSoc}.
+              {t.lectura({
+                titulo: tituloDia(dia.titulo), hMin: lectura.hMin, pMin: eurPor(lectura.pMin, 'kWh', 3), hMax: lectura.hMax, pMax: eurPor(lectura.pMax, 'kWh', 3),
+                soc: Math.round(lectura.soc * 100), hSoc: lectura.hSoc,
+              })}
             </Conclusion>
             <dl className="costes">
-              <div className="c-d"><dt>Con Marea</dt><dd>{eur(reg.D)}</dd></div>
-              <div><dt>Regla simple</dt><dd>{eur(reg[comp])}</dd></div>
-              <div><dt>Sin batería</dt><dd>{eur(reg.B)}</dd></div>
+              <div className="c-d"><dt>{comun.conMarea}</dt><dd>{eur(reg.D)}</dd></div>
+              <div><dt>{comun.regla}</dt><dd>{eur(reg[comp])}</dd></div>
+              <div><dt>{t.sinBateria}</dt><dd>{eur(reg.B)}</dd></div>
               <div className={reg[comp] - reg.D >= 0 ? 'c-ok' : 'c-mal'}>
-                <dt>{reg[comp] - reg.D >= 0 ? 'Ahorro con Marea' : 'Marea pierde'}</dt>
+                <dt>{reg[comp] - reg.D >= 0 ? t.ahorroMarea : t.mareaPierde}</dt>
                 <dd>{eur(Math.abs(reg[comp] - reg.D))}</dd>
               </div>
             </dl>
-            <p className="nota">Coste de la energía de ese día, sin impuestos ni término de potencia. {reg[comp] - reg.D < 0 ? 'También se muestran los días en que Marea pierde. ' : ''}{dia.nota} Versión del modelo: {dia.campeon}.</p>
+            <p className="nota">{t.notaCoste} {reg[comp] - reg.D < 0 ? `${t.tambienPierde} ` : ''}{dato(dia.nota)} {t.version(dia.campeon)}</p>
           </div>
         )}
       </section>
@@ -217,30 +214,28 @@ export function Portada() {
 
 /** Las tres ideas que hay que entender en diez segundos. */
 function Claves() {
+  const {claves: c, comun} = useT();
   const esc = useDatos<Escalones>('/data/escalones.json').d;
   const t = esc?.periodos.total;
   const x = useDatos<ExamenRes>('/data/examen.json').d;
   return (
     <ol className="claves">
       <li>
-        <span className="clave-n">1 · Qué es</span>
-        <p className="clave-t">Una nave con placas solares, batería, cámara de frío y 3 furgonetas eléctricas</p>
-        <p className="clave-d">90 kWp <Ayuda t="kwp" /> de placas y 215 kWh de batería <Ayuda t="kw" />. La nave es hipotética; los precios y el tiempo, reales.</p>
+        <span className="clave-n">{c.n1}</span>
+        <p className="clave-t">{c.t1}</p>
+        <p className="clave-d">{c.d1()}</p>
       </li>
       <li>
-        <span className="clave-n">2 · Qué decide Marea</span>
-        <p className="clave-t">Cuándo cargar y gastar la batería y cuándo mover el frío y la carga de las furgonetas</p>
-        <p className="clave-d">Lo decide a las 14:00 del día anterior, con los precios de mañana ya publicados y la previsión del tiempo.</p>
+        <span className="clave-n">{c.n2}</span>
+        <p className="clave-t">{c.t2}</p>
+        <p className="clave-d">{c.d2}</p>
       </li>
       <li className="clave-cifra">
-        <span className="clave-n">3 · Cuánto ahorra</span>
+        <span className="clave-n">{c.n3}</span>
         {t && x ? (
           <>
-            <p className="clave-v">{eur(x.ahorro_D_vs_Cstar_eur_dia)} <span>al día</span></p>
-            <p className="clave-d">
-              frente a la mejor regla simple de instalador <Ayuda t="regla" />: un {pct(x.ahorro_D_vs_Cstar_eur_dia / x.coste_eur_dia['C*'], 0)} menos
-              en el coste de la energía. Es el resultado del <Enlace href="/examen-final">examen final de 2026</Enlace>, con cliente simulado. En las pruebas de 2024 y 2025 eran {eur(t.ahorro_D_eur_dia)}.
-            </p>
+            <p className="clave-v">{eur(x.ahorro_D_vs_Cstar_eur_dia)} <span>{comun.alDia}</span></p>
+            <p className="clave-d">{c.d3(pct(x.ahorro_D_vs_Cstar_eur_dia / x.coste_eur_dia['C*'], 0), eur(t.ahorro_D_eur_dia))}</p>
           </>
         ) : <p className="clave-v cargando-txt">…</p>}
       </li>
@@ -248,9 +243,8 @@ function Claves() {
   );
 }
 
-const fechaCorta = (iso: string) => new Date(iso + 'T12:00:00').toLocaleDateString('es-ES', {day: 'numeric', month: 'short', year: '2-digit'});
-
 function Resumen() {
+  const {resumen: r} = useT();
   const esc = useDatos<Escalones>('/data/escalones.json').d;
   const lab = useDatos<Laboratorio>('/data/laboratorio.json').d;
   if (!esc || !lab) return <section className="bloque cargando" aria-busy="true" />;
@@ -258,24 +252,22 @@ function Resumen() {
   return (
     <section className="bloque" aria-labelledby="t-res">
       <div className="bloque-cab">
-        <h2 id="t-res">En las pruebas de 2024 y 2025, {t.dias} días simulados, Marea ahorra {eur(t.ahorro_D_eur_dia)} al día frente a la mejor regla simple</h2>
-        <Lectura>
-          Media del 7/3/2024 al 31/12/2025, el periodo en el que se ha desarrollado el modelo <Ayuda t="desarrollo" />.
-          Es un resultado exploratorio. Después vino el <Enlace href="/examen-final">examen final con datos de 2026</Enlace>, que aprobó, y falta el periodo <Enlace href="/en-vivo">en vivo</Enlace>, desde enero de 2027.
-        </Lectura>
+        <h2 id="t-res">{r.titulo(t.dias, eur(t.ahorro_D_eur_dia))}</h2>
+        <Lectura>{r.lectura()}</Lectura>
       </div>
       <div className="cifras">
-        <Cifra valor={eur(t.ahorro_D_eur_dia)} pie="ahorro medio por día frente a la regla simple" tono="bat" />
-        <Cifra valor={pct(t.fraccion_D_sobre_E, 0)} pie={<>del ahorro máximo teórico <Ayuda t="oraculo" />, solo como techo de referencia</>} />
-        <Cifra valor={String(lab.n_global)} pie={<>ideas probadas en total, también las que fallaron <Ayuda t="n" /></>} />
-        <Cifra valor={`${lab.aperturas_caja} de 1`} pie={<>veces abierta la «caja fuerte» de 2026 <Ayuda t="caja" /></>} />
+        <Cifra valor={eur(t.ahorro_D_eur_dia)} pie={r.ahorroMedio} tono="bat" />
+        <Cifra valor={pct(t.fraccion_D_sobre_E, 0)} pie={r.delMaximo()} />
+        <Cifra valor={String(lab.n_global)} pie={r.ideas()} />
+        <Cifra valor={r.aperturas(lab.aperturas_caja)} pie={r.caja()} />
       </div>
-      <p className="mas"><Enlace href="/cuanto-aporta">De dónde sale el ahorro, pieza a pieza</Enlace><Enlace href="/laboratorio">Las {lab.n_global} ideas probadas</Enlace><Enlace href="/como-se-evalua">Cómo se evita hacer trampa</Enlace></p>
+      <p className="mas"><Enlace href="/cuanto-aporta">{r.mas1}</Enlace><Enlace href="/laboratorio">{r.mas2(lab.n_global)}</Enlace><Enlace href="/como-se-evalua">{r.mas3}</Enlace></p>
     </section>
   );
 }
 
 function Hoy() {
+  const {hoy: t, vivo: tv} = useT();
   const v = useVivo();
   if (v.error) return null;
   if (!v.d) return <section className="bloque cargando" aria-busy="true" />;
@@ -284,40 +276,37 @@ function Hoy() {
   const ult = [...sellos].reverse().find((s) => s.tipo === 'sello');
   const dia = ult?.dia;
   const delDia = resultados.filter((r) => r.dia === dia);
-  const nombre = (ver: string) => ver === 'C' ? 'Regla por tramos horarios (C)' : ver === 'C2' ? 'Regla con los precios de mañana (C2)' : `Marea, versión ${ver}`;
+  const nombre = (ver: string) => ver === 'C' ? t.nombreC : ver === 'C2' ? t.nombreC2 : t.nombreMarea(ver);
   return (
     <section className="bloque hoy" aria-labelledby="t-hoy">
       <div className="bloque-cab">
-        <h2 id="t-hoy">El último plan sellado</h2>
-        <Lectura>
-          Cada día, el plan de Marea se «sella» <Ayuda t="sello" /> antes de que empiece el día: así no se puede retocar
-          después de ver el resultado. A la izquierda, la ficha del sello; a la derecha, lo que costó el día con cada estrategia.
-        </Lectura>
+        <h2 id="t-hoy">{t.titulo}</h2>
+        <Lectura>{t.lectura()}</Lectura>
       </div>
       {ult ? (
         <div className="hoy-rej">
           <dl className="ficha">
-            <div><dt>Día planificado</dt><dd>{fecha(ult.dia!)}</dd></div>
-            <div><dt>Versión</dt><dd>{ult.version}</dd></div>
-            <div><dt>Sellado (UTC)</dt><dd className="mono">{ult.ts_utc.replace('T', ' ').replace('Z', '')}</dd></div>
-            <div><dt>A tiempo</dt><dd>{ult.a_tiempo ? 'Sí, antes del corte' : 'No: se aplicó la regla de respaldo (C)'}</dd></div>
-            <div><dt>Huella del plan</dt><dd className="mono" title={ult.plan_sha256}>{hashCorto(ult.plan_sha256)}</dd></div>
-            <div><dt>Commit</dt><dd className="mono">{ult.commit_version ? <a href={`${REPO}/commit/${ult.commit_version}`}>{ult.commit_version.slice(0, 10)}</a> : '—'}</dd></div>
+            <div><dt>{t.diaPlanificado}</dt><dd>{fecha(ult.dia!)}</dd></div>
+            <div><dt>{tv.version}</dt><dd>{ult.version}</dd></div>
+            <div><dt>{tv.sellado}</dt><dd className="mono">{ult.ts_utc.replace('T', ' ').replace('Z', '')}</dd></div>
+            <div><dt>{tv.aTiempo}</dt><dd>{ult.a_tiempo ? t.siATiempo : t.noATiempo}</dd></div>
+            <div><dt>{tv.huella}</dt><dd className="mono" title={ult.plan_sha256}>{hashCorto(ult.plan_sha256)}</dd></div>
+            <div><dt>{t.commit}</dt><dd className="mono">{ult.commit_version ? <a href={`${REPO}/commit/${ult.commit_version}`}>{ult.commit_version.slice(0, 10)}</a> : '—'}</dd></div>
           </dl>
           <div>
-            <h3 className="mini">Coste de ese día con cada estrategia</h3>
+            <h3 className="mini">{t.costeDia}</h3>
             <table className="tabla">
-              <thead><tr><th scope="col">Estrategia</th><th scope="col">Aplicado</th><th scope="col" className="n">Coste</th></tr></thead>
+              <thead><tr><th scope="col">{t.estrategia}</th><th scope="col">{t.aplicado}</th><th scope="col" className="n">{tv.coste}</th></tr></thead>
               <tbody>
                 {delDia.map((r) => (
-                  <tr key={r.version}><td>{nombre(r.version)}</td><td>{r.aplicado}</td><td className="n">{eur(r.coste)}</td></tr>
+                  <tr key={r.version}><td>{nombre(r.version)}</td><td>{dato(r.aplicado)}</td><td className="n">{eur(r.coste)}</td></tr>
                 ))}
               </tbody>
             </table>
-            <p className="nota">{vivo.aviso} <Enlace href="/en-vivo">Historial completo</Enlace></p>
+            <p className="nota">{dato(vivo.aviso)} <Enlace href="/en-vivo">{t.historial}</Enlace></p>
           </div>
         </div>
-      ) : <p>Aún no hay planes sellados.</p>}
+      ) : <p>{t.ninguno}</p>}
     </section>
   );
 }

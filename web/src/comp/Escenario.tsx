@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import type {Ancla, EstadoNave, Nave} from '../escena/Nave';
+import {useT} from '../i18n';
 import {reducido} from '../lib/datos';
 import {num} from '../lib/formato';
 
@@ -7,6 +8,7 @@ type Etiq = {id: string; titulo: string; valor: string; tono?: 'fv' | 'red' | 'b
 
 /** Lienzo WebGL (carga perezosa de three) con etiquetas HTML ancladas a la escena. */
 export function Escenario({estado, etiquetas}: {estado: EstadoNave | null; etiquetas: Etiq[]}) {
+  const {escena: t} = useT();
   const caja = useRef<HTMLDivElement>(null);
   const nave = useRef<Nave | null>(null);
   const ultimo = useRef(estado);
@@ -34,7 +36,7 @@ export function Escenario({estado, etiquetas}: {estado: EstadoNave | null; etiqu
   return (
     <div className={`escena${lista ? ' lista' : ''}`}>
       <div ref={caja} className="escena-lienzo" />
-      {falla && <p className="escena-falla">Este navegador no puede dibujar la escena 3D (WebGL). Las cifras y la línea de tiempo siguen disponibles.</p>}
+      {falla && <p className="escena-falla">{t.falla}</p>}
       <div className="escena-etiquetas" aria-hidden="true">
         {etiquetas.map((e) => {
           const a = pos.get(e.id);
