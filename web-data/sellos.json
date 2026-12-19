@@ -473,5 +473,75 @@
   "a_tiempo": true,
   "zona": "puente",
   "ensayo": false
+ },
+ {
+  "n": 40,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-18T17:38:27Z",
+  "hash": "c2db5fa53f0104952587f5e272b793b2beeae02fc7a429fe164115cfc3a6c836",
+  "dia": "2026-12-19",
+  "version": "E1",
+  "run_id": "50351438058",
+  "motivo": "fallo"
+ },
+ {
+  "n": 41,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-18T17:50:51Z",
+  "hash": "fd978aaa8631a1108883ce328c48ab2318547cef34ada200447957ba748c9682",
+  "dia": "2026-12-19",
+  "version": "E1",
+  "run_id": "50353702067",
+  "motivo": "fallo"
+ },
+ {
+  "n": 42,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-18T18:03:45Z",
+  "hash": "28b8bc1925ad99a74c05b201e13aa00edeeef30de635bdbf061debb88b8432b5",
+  "dia": "2026-12-19",
+  "version": "E1",
+  "run_id": "50356119069",
+  "motivo": "fallo"
+ },
+ {
+  "n": 43,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-18T18:20:36Z",
+  "hash": "3a28bfaca57b6a01e64c30ce5af770bbc6cef001cf60f057fbae2fbc10051efc",
+  "dia": "2026-12-19",
+  "version": "E1",
+  "run_id": "50359239872",
+  "motivo": "fallo"
+ },
+ {
+  "n": 44,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-18T19:12:21Z",
+  "hash": "a2451d0b34049fc1213621059a11307d0649153d39e48524c7df0cc11cf2d0c8",
+  "dia": "2026-12-19",
+  "version": "E1",
+  "run_id": "50368605418",
+  "motivo": "fallo"
+ },
+ {
+  "n": 45,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-18T20:25:22Z",
+  "hash": "eaa606ed5f1cbccadb5aadba1404993fa4144ddd766dca6093fb0e3fbc4a16f9",
+  "dia": "2026-12-19",
+  "version": "E1",
+  "run_id": "50381317040",
+  "motivo": "fallo"
+ },
+ {
+  "n": 46,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-18T21:35:17Z",
+  "hash": "a286f9e64e0ce7d0570fbcec4a55372a05ca46be441edb8b6498f5f4263097bd",
+  "dia": "2026-12-19",
+  "version": "E1",
+  "run_id": "50393089759",
+  "motivo": "fallo"
  }
 ]
