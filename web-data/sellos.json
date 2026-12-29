@@ -1803,5 +1803,65 @@
   "a_tiempo": true,
   "zona": "puente",
   "ensayo": false
+ },
+ {
+  "n": 153,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-29T13:34:33Z",
+  "hash": "62de32c3264c40c4fcf8f2d3da20c3559cbc9627537be7a5480e32c41058d32b",
+  "dia": "2026-12-30",
+  "version": "E1",
+  "run_id": "52531723392",
+  "motivo": "fallo"
+ },
+ {
+  "n": 154,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-29T13:34:33Z",
+  "hash": "cf26c4383c6fc22df97793b85f587779fff90f0d2099533fcb2e5b75ca25027b",
+  "dia": "2026-12-30",
+  "version": "E7",
+  "run_id": "52531723392",
+  "motivo": "fallo"
+ },
+ {
+  "n": 155,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-29T13:34:33Z",
+  "hash": "92b0076bfb7492dc3fdbb4736d273d858a7aca8339517086e0346434217279bd",
+  "dia": "2026-12-30",
+  "version": "E7.1",
+  "run_id": "52531723392",
+  "motivo": "fallo"
+ },
+ {
+  "n": 156,
+  "tipo": "sello",
+  "ts_utc": "2026-12-29T13:34:33Z",
+  "hash": "9784d9ec0ab8cbabdf95ba6e151b633451895a2181f8c9dc3d8cccb106f13585",
+  "dia": "2026-12-30",
+  "version": "C",
+  "plan_sha256": "11169776cc9bf29a30fd0d0c893f85e14e2d839fc705f648b794bbc8c9498534",
+  "entradas_sha256": "f16c3f2d2befe4b9bde8e6e74668db4accc50d791b409dc85b9093a65ade83ca",
+  "commit_version": "d5c99881b5c675880f6f00976a0deeed0935d7f6",
+  "run_id": "52531723392",
+  "a_tiempo": true,
+  "zona": "puente",
+  "ensayo": false
+ },
+ {
+  "n": 157,
+  "tipo": "sello",
+  "ts_utc": "2026-12-29T13:34:33Z",
+  "hash": "30b08cfcece91510ff359d5c58645e63bba2ffdb8fad3ed563c307b18d435b6b",
+  "dia": "2026-12-30",
+  "version": "C2",
+  "plan_sha256": "952eb04a9a929d3d4ecb873554c70a589c6077195dd82c4a6eb662337ac4f6a8",
+  "entradas_sha256": "424c6246c7174088c90d377af3858a9249182876a12f411d48855e7856f26b0b",
+  "commit_version": "d5c99881b5c675880f6f00976a0deeed0935d7f6",
+  "run_id": "52531723392",
+  "a_tiempo": true,
+  "zona": "puente",
+  "ensayo": false
  }
 ]
