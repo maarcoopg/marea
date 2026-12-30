@@ -1863,5 +1863,205 @@
   "a_tiempo": true,
   "zona": "puente",
   "ensayo": false
+ },
+ {
+  "n": 158,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-29T19:51:42Z",
+  "hash": "1190a302a6d062faa910e2719fc1948ed08574771b6c6d1b9ba0fea3de2d9b32",
+  "dia": "2026-12-30",
+  "version": "E1",
+  "run_id": "52600601121",
+  "motivo": "fallo"
+ },
+ {
+  "n": 159,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-29T19:51:42Z",
+  "hash": "12e207190da1a4401a37564854d827ed65c2c56880e50bba8cf89809071883d8",
+  "dia": "2026-12-30",
+  "version": "E7",
+  "run_id": "52600601121",
+  "motivo": "fallo"
+ },
+ {
+  "n": 160,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-29T19:51:42Z",
+  "hash": "7dfd62c6fb8d0d548357497061d16855a0d3b47e4964d161ad01a7c65fff61b1",
+  "dia": "2026-12-30",
+  "version": "E7.1",
+  "run_id": "52600601121",
+  "motivo": "fallo"
+ },
+ {
+  "n": 161,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-29T20:23:47Z",
+  "hash": "db46fbd53cf8f1613b20d5751cdaf59c813b8463fdb3577715b41de96ab304f2",
+  "dia": "2026-12-30",
+  "version": "E1",
+  "run_id": "52606293500",
+  "motivo": "fallo"
+ },
+ {
+  "n": 162,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-29T20:23:47Z",
+  "hash": "7f3a02c71920602cb803a734367206ebcefe34eaaddd16365962e878f5dcae2e",
+  "dia": "2026-12-30",
+  "version": "E7",
+  "run_id": "52606293500",
+  "motivo": "fallo"
+ },
+ {
+  "n": 163,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-29T20:23:47Z",
+  "hash": "b07bd8dd8edaf709b5c2d7e9b90f94111eef083b7cce64df117bd4a565a948c2",
+  "dia": "2026-12-30",
+  "version": "E7.1",
+  "run_id": "52606293500",
+  "motivo": "fallo"
+ },
+ {
+  "n": 164,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-29T20:44:20Z",
+  "hash": "04d642bc04c73bdf5b06db206bb271e7afaaae674380c5279b72cc5ccaa91f79",
+  "dia": "2026-12-30",
+  "version": "E1",
+  "run_id": "52609881773",
+  "motivo": "fallo"
+ },
+ {
+  "n": 165,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-29T20:44:20Z",
+  "hash": "21e3c22ab0e150bf5988d9c7b37e326c265514119577318001b1a7760ea96272",
+  "dia": "2026-12-30",
+  "version": "E7",
+  "run_id": "52609881773",
+  "motivo": "fallo"
+ },
+ {
+  "n": 166,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-29T20:44:20Z",
+  "hash": "0f305cd27479ef7fb54461bce8353b395c1fa02ce9bd9b47bb80f0527c4a012c",
+  "dia": "2026-12-30",
+  "version": "E7.1",
+  "run_id": "52609881773",
+  "motivo": "fallo"
+ },
+ {
+  "n": 167,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-29T20:56:55Z",
+  "hash": "7510254862016cb7dae60f2caf55e414391227c5672fecf72a8c996548fb08ce",
+  "dia": "2026-12-30",
+  "version": "E1",
+  "run_id": "52612065980",
+  "motivo": "fallo"
+ },
+ {
+  "n": 168,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-29T20:56:55Z",
+  "hash": "0ca6b02158e3c486133530adbfaa1a14b38919cbdf4d75b6264d6129fa94e462",
+  "dia": "2026-12-30",
+  "version": "E7",
+  "run_id": "52612065980",
+  "motivo": "fallo"
+ },
+ {
+  "n": 169,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-29T20:56:55Z",
+  "hash": "f82c757b2a30c150bc74236c4bec478b38b21c88a833d32d10b99d8df8b2fbc3",
+  "dia": "2026-12-30",
+  "version": "E7.1",
+  "run_id": "52612065980",
+  "motivo": "fallo"
+ },
+ {
+  "n": 170,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-29T21:27:56Z",
+  "hash": "39cd980b3d7fb86dfdb484a0e852337fe942406d1db9a86798ed8f3169488867",
+  "dia": "2026-12-30",
+  "version": "E1",
+  "run_id": "52617414110",
+  "motivo": "fallo"
+ },
+ {
+  "n": 171,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-29T21:27:56Z",
+  "hash": "a7a44fcc667a09a6ebacbbbdd3c77e288f079935cd1a34aadee331d52490cdc7",
+  "dia": "2026-12-30",
+  "version": "E7",
+  "run_id": "52617414110",
+  "motivo": "fallo"
+ },
+ {
+  "n": 172,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-29T21:27:56Z",
+  "hash": "63ae616dad79e5a92ab6fce123e68d4175a9d70050d04aed03ff9ae2caed100b",
+  "dia": "2026-12-30",
+  "version": "E7.1",
+  "run_id": "52617414110",
+  "motivo": "fallo"
+ },
+ {
+  "n": 173,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-30T13:35:04Z",
+  "hash": "66a5de44729f907acb44bc8173ab7a5344ac17e51c5739df4d86bdaf5eac8384",
+  "dia": "2026-12-31",
+  "version": "E1",
+  "run_id": "52760813824",
+  "motivo": "sin_tarifa"
+ },
+ {
+  "n": 174,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-30T13:35:04Z",
+  "hash": "e34f28c73eabb19d044afd01c94c560e54962fdf95f2bc22ff0cc30325343307",
+  "dia": "2026-12-31",
+  "version": "E7",
+  "run_id": "52760813824",
+  "motivo": "sin_tarifa"
+ },
+ {
+  "n": 175,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-30T13:35:04Z",
+  "hash": "dd7937b6779f2c4a0246b662074f2f4b0f7231a8b286e695977b15f2d9ccc55f",
+  "dia": "2026-12-31",
+  "version": "E7.1",
+  "run_id": "52760813824",
+  "motivo": "sin_tarifa"
+ },
+ {
+  "n": 176,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-30T13:35:04Z",
+  "hash": "e8bb4e5f3f0479714c3070f3471071cea805d2582bee40a06c0e692b5703034e",
+  "dia": "2026-12-31",
+  "version": "C",
+  "run_id": "52760813824",
+  "motivo": "sin_tarifa"
+ },
+ {
+  "n": 177,
+  "tipo": "respaldo",
+  "ts_utc": "2026-12-30T13:35:04Z",
+  "hash": "ac3b6c967464dd3d00190c37484f629e29f959288d8fa056b4fa13c448d41fa4",
+  "dia": "2026-12-31",
+  "version": "C2",
+  "run_id": "52760813824",
+  "motivo": "sin_tarifa"
  }
 ]
