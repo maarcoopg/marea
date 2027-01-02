@@ -2163,5 +2163,55 @@
   "version": "C2",
   "run_id": "53145655801",
   "motivo": "sin_tarifa"
+ },
+ {
+  "n": 188,
+  "tipo": "respaldo",
+  "ts_utc": "2027-01-02T13:34:02Z",
+  "hash": "3ea1e2bd1a30d2b9a1fe9ff2b61d5a895b6f3d04501d240565f3e07f4bc50ced",
+  "dia": "2027-01-03",
+  "version": "E1",
+  "run_id": "53304455816",
+  "motivo": "sin_tarifa"
+ },
+ {
+  "n": 189,
+  "tipo": "respaldo",
+  "ts_utc": "2027-01-02T13:34:02Z",
+  "hash": "355205dfb20e9251a530269ffc6dafc410f8e3f91e8fb2640ce99cb697e0bd7e",
+  "dia": "2027-01-03",
+  "version": "E7",
+  "run_id": "53304455816",
+  "motivo": "sin_tarifa"
+ },
+ {
+  "n": 190,
+  "tipo": "respaldo",
+  "ts_utc": "2027-01-02T13:34:02Z",
+  "hash": "a5413fb73853eb36b46be6dde8fb3d8d89f333ee6ffb682c9486ab5303363d91",
+  "dia": "2027-01-03",
+  "version": "E7.1",
+  "run_id": "53304455816",
+  "motivo": "sin_tarifa"
+ },
+ {
+  "n": 191,
+  "tipo": "respaldo",
+  "ts_utc": "2027-01-02T13:34:02Z",
+  "hash": "aa0bd0a61f28e2a4a36baf23a1ba69f3840ccdb341d5f7a5bfb5052b5b9dc45c",
+  "dia": "2027-01-03",
+  "version": "C",
+  "run_id": "53304455816",
+  "motivo": "sin_tarifa"
+ },
+ {
+  "n": 192,
+  "tipo": "respaldo",
+  "ts_utc": "2027-01-02T13:34:02Z",
+  "hash": "cf8c7ee05d4b822d1787670c1a8a2e287a89bcf98715f11a396796d4285953a9",
+  "dia": "2027-01-03",
+  "version": "C2",
+  "run_id": "53304455816",
+  "motivo": "sin_tarifa"
  }
 ]
